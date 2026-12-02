@@ -63,6 +63,9 @@ describe('FR-014 auth scratch PG', () => {
       '202610180001_copilot_audit',
       '202610190001_auth_foundation',
       '202610190002_operator_recovery',
+      '202610200001_admin_field_review',
+      '202612010001_operator_monitoring',
+      '202612020001_monitor_restrictions',
     ];
     assert.deepEqual(
       status.map((m) => m.name),
@@ -483,6 +486,58 @@ describe('FR-014 auth scratch PG', () => {
         })
       ).status,
       403,
+    );
+  });
+
+  it('offline provisioner rejects the wrong DB, provisions once, and never prints credentials', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const target = (
+      await sql<{ name: string }>`select current_database() as name`.execute(db)
+    ).rows[0]!.name;
+    const email = `offline-${randomUUID()}@testing.invalid`;
+    const password = `SAMPLE-CLI-${randomUUID()}`;
+    const run = (name: string) =>
+      spawnSync(
+        process.execPath,
+        ['--import', 'tsx', 'src/auth/provision-account.cli.ts', name],
+        {
+          cwd: process.cwd(),
+          env: process.env,
+          encoding: 'utf8',
+          timeout: 15000,
+          input: JSON.stringify({ email, password, roles: ['ADMIN'] }),
+        },
+      );
+    const wrong = run('wrong_target_database');
+    assert.notEqual(wrong.status, 0);
+    assert.equal(
+      (
+        await sql<{
+          c: number;
+        }>`select count(*)::int c from auth.user_account where email=${email}`.execute(
+          db,
+        )
+      ).rows[0]!.c,
+      0,
+    );
+    const valid = run(target);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.equal(JSON.parse(valid.stdout).status, 'ACCOUNT_CREATED');
+    const duplicate = run(target);
+    assert.notEqual(duplicate.status, 0);
+    for (const result of [wrong, valid, duplicate]) {
+      assert.ok(!`${result.stdout}${result.stderr}`.includes(password));
+      assert.ok(!`${result.stdout}${result.stderr}`.includes(email));
+    }
+    assert.equal(
+      (
+        await sql<{
+          c: number;
+        }>`select count(*)::int c from auth.user_account where email=${email}`.execute(
+          db,
+        )
+      ).rows[0]!.c,
+      1,
     );
   });
 

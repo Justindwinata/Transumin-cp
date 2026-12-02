@@ -105,7 +105,7 @@ export class JourneyController {
   }
 }
 
-function parseRequest(
+export function parseRequest(
   body: JourneyPlanBody,
   requestId: string,
 ): JourneyPlanRequest {
@@ -145,7 +145,7 @@ function parseRequest(
   };
 }
 
-function isExplicitDateTime(value: string): boolean {
+export function isExplicitDateTime(value: string): boolean {
   const match =
     /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.exec(
       value,
@@ -201,6 +201,17 @@ function invalid(message: string, requestId: string): never {
   throw new BadRequestException({
     error: { code: 'INVALID_PARAMETER', message, request_id: requestId },
   });
+}
+
+export function mapJourneyEndpoint(
+  endpoint: JourneyAlternative['legs'][number]['from'],
+) {
+  return {
+    name: endpoint.name,
+    otp_stop_id: endpoint.otpStopId ?? null,
+    latitude: endpoint.latitude ?? null,
+    longitude: endpoint.longitude ?? null,
+  };
 }
 
 export function mapAlternative(journey: JourneyAlternative) {

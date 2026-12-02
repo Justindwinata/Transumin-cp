@@ -360,6 +360,53 @@ export class OtpJourneyRoutingAdapter implements JourneyRoutingPort {
     });
   }
 
+  async estimateRoadTransfer(
+    origin: RouterPlanRequest['origin'],
+    destination: RouterPlanRequest['destination'],
+    departureAt: string,
+  ) {
+    const response = await this.query<{
+      planConnection: {
+        edges: {
+          node: {
+            duration: number;
+            legs: { mode: string; distance: number }[];
+          };
+        }[];
+      };
+    }>(
+      `
+      query RoadTransfer($origin:PlanLabeledLocationInput!,$destination:PlanLabeledLocationInput!,$dateTime:PlanDateTimeInput!){
+        planConnection(origin:$origin,destination:$destination,dateTime:$dateTime,modes:{direct:[CAR],directOnly:true},first:1){edges{node{duration legs{mode distance}}}}
+      }`,
+      {
+        origin: { location: { coordinate: origin } },
+        destination: { location: { coordinate: destination } },
+        dateTime: { earliestDeparture: departureAt },
+      },
+    );
+    const option = response.planConnection.edges[0]?.node;
+    if (
+      !option ||
+      !Number.isFinite(option.duration) ||
+      option.duration <= 0 ||
+      !option.legs.length ||
+      option.legs.some(
+        (leg) =>
+          leg.mode !== 'CAR' ||
+          !Number.isFinite(leg.distance) ||
+          leg.distance < 0,
+      )
+    )
+      return null;
+    return {
+      durationSeconds: option.duration,
+      distanceMeters: option.legs.reduce((sum, leg) => sum + leg.distance, 0),
+      graphSha256: this.runtimeManifest.graph.sha256,
+      evidenceType: 'ESTIMATED' as const,
+    };
+  }
+
   async routerHealth(): Promise<RouterHealth> {
     const started = performance.now();
     try {

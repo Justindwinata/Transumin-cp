@@ -198,7 +198,7 @@ async function activateJourney(page, context) {
   );
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 30_000 });
   const activateWait = page.waitForResponse(
@@ -355,29 +355,30 @@ async function otpCase(context, evidence, width, _browser) {
     };
 
     await page.goto(web, { waitUntil: 'domcontentloaded' });
-    const checkBtn = page.getByRole('button', {
-      name: 'Check planning service',
-    });
-    await checkBtn.waitFor({ timeout: 30_000 });
+    // The redesigned UI refreshes planning health on reload and exposes retry only when down.
+    const checkBtn = {
+      click: async () => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        const stored = await page.evaluate(() =>
+          localStorage.getItem('transumin.passenger.journey'),
+        );
+        if (stored)
+          await page
+            .getByRole('heading', { name: 'Perjalanan aktif Anda' })
+            .waitFor();
+        await page
+          .getByRole('button', { name: 'Rencanakan', exact: true })
+          .click();
+      },
+    };
     await checkBtn.click();
-    await page.waitForFunction(
-      () => document.body.innerText.includes('Layanan pencarian:'),
-      null,
-      { timeout: 15_000 },
-    );
-    const uiHealthy = await page.evaluate(() =>
-      document.body.innerText.slice(0, 6000),
-    );
-    assert.match(
-      uiHealthy,
-      /Layanan pencarian:\s*available\s*\(checked\s/i,
-      `UI should show "Layanan pencarian: available (checked ISO.)" when healthy, body: ${uiHealthy.slice(0, 800)}`,
-    );
-    const isoMatch = uiHealthy.match(/checked\s+([0-9TZ:\-\.+]+)/i);
-    assert.ok(
-      isoMatch && !Number.isNaN(Date.parse(isoMatch[1])),
-      'UI checked ISO missing/invalid',
-    );
+    await page
+      .getByRole('button', { name: /Muat contoh perjalanan/ })
+      .waitFor();
+    const uiHealthy = await page.evaluate(() => document.body.innerText);
+    assert.doesNotMatch(uiHealthy, /Pencarian rute sedang tidak tersedia/);
+    // checked_at freshness remains checked against the actual health DTO above;
+    // it is intentionally no longer an always-visible technical ISO string.
     evidence.ui_available = true;
 
     const { journeyId, owner } = await activateJourney(page, context);
@@ -435,7 +436,10 @@ async function otpCase(context, evidence, width, _browser) {
 
     await checkBtn.click();
     await page.waitForFunction(
-      () => document.body.innerText.toLowerCase().includes('unavailable'),
+      () =>
+        document.body.innerText.includes(
+          'Pencarian rute sedang tidak tersedia',
+        ),
       null,
       { timeout: 15_000 },
     );
@@ -444,7 +448,7 @@ async function otpCase(context, evidence, width, _browser) {
     );
     assert.match(
       uiUnavailable,
-      /Layanan pencarian:\s*unavailable\s+since\s/i,
+      /Pencarian rute sedang tidak tersedia/i,
       `UI should show "Layanan pencarian: unavailable since ISO" when down, got: ${uiUnavailable.slice(0, 800)}`,
     );
 
@@ -476,7 +480,7 @@ async function otpCase(context, evidence, width, _browser) {
     );
     await page
       .getByRole('alert')
-      .filter({ hasText: /temporarily unavailable/i })
+      .filter({ hasText: /Mesin pencarian rute belum tersedia/i })
       .first()
       .waitFor({ timeout: 10_000 });
     const alertUnavailable = await page.evaluate(() =>
@@ -487,7 +491,7 @@ async function otpCase(context, evidence, width, _browser) {
     );
     assert.match(
       alertUnavailable,
-      /temporarily unavailable/i,
+      /Mesin pencarian rute belum tersedia/i,
       'planning 503 alert missing meaningful message',
     );
     assert.ok(planSeen503, 'plan 503 not observed via raw route.fetch');
@@ -555,7 +559,7 @@ async function otpCase(context, evidence, width, _browser) {
     );
     assert.match(
       hangAlert,
-      /temporarily unavailable|timed out|unavailable/i,
+      /Mesin pencarian rute belum tersedia|waktu.*habis|timed out|unavailable/i,
       `hang should surface unavailable/timeout, got: ${hangAlert}`,
     );
     const afterHangSnap = await dbSnapshot(owner, journeyId);
@@ -587,14 +591,15 @@ async function otpCase(context, evidence, width, _browser) {
     );
     await checkBtn.click();
     await page.waitForFunction(
-      () => /Layanan pencarian:\s*available/i.test(document.body.innerText),
+      () =>
+        !/Pencarian rute sedang tidak tersedia/.test(document.body.innerText),
       null,
       { timeout: 15_000 },
     );
-    assert.match(
-      await page.evaluate(() => document.body.innerText.slice(0, 6000)),
-      /Layanan pencarian:\s*available\s*\(checked/i,
-      'UI did not recover to available',
+    assert.doesNotMatch(
+      await page.evaluate(() => document.body.innerText),
+      /Pencarian rute sedang tidak tersedia/,
+      'UI still shows unavailable after provider recovery',
     );
 
     const recoverPlan = page.waitForResponse(
@@ -639,12 +644,35 @@ async function otpCase(context, evidence, width, _browser) {
     try {
       await stalePage.goto(web, { waitUntil: 'domcontentloaded' });
       await stalePage
-        .getByRole('button', { name: 'Check planning service' })
-        .waitFor({ timeout: 30_000 });
-      const staleRank = stalePage.getByLabel('Urutkan berdasarkan');
-      const departureInput = stalePage.getByRole('textbox', {
-        name: 'Berangkat (WIB)',
+        .getByRole('button', { name: /Muat contoh perjalanan/ })
+        .waitFor({ timeout: 30000 });
+      const fastestStyle = stalePage.getByRole('button', {
+        name: 'Tercepat',
+        exact: true,
       });
+      const staleRank = {
+        waitFor: (options) => fastestStyle.waitFor(options),
+        isEnabled: () => fastestStyle.isEnabled(),
+        selectOption: async (preference) =>
+          stalePage
+            .getByRole('button', {
+              name: {
+                BALANCED: 'Seimbang',
+                FASTEST: 'Tercepat',
+                FEWEST_TRANSFERS: 'Sedikit pindah',
+                LEAST_WALKING: 'Sedikit jalan',
+              }[preference],
+              exact: true,
+            })
+            .click(),
+      };
+      const departureInput = stalePage.getByLabel('Berangkat (WIB)', {
+        exact: true,
+      });
+      if (!(await fastestStyle.isVisible()))
+        await stalePage
+          .getByRole('button', { name: 'Pengaturan perjalanan', exact: true })
+          .click();
       await staleRank.waitFor({ timeout: 15_000 });
       assert.ok(
         await staleRank.isEnabled(),
@@ -806,7 +834,7 @@ async function otpCase(context, evidence, width, _browser) {
       assert.ok(expectedBMap.length > 0, 'B map fingerprint empty');
       await stalePage
         .getByRole('region', { name: 'Pilihan perjalanan' })
-        .getByRole('button')
+        .locator('button[data-journey-id]')
         .first()
         .waitFor({ timeout: 30_000 });
       await stalePage.waitForFunction(
@@ -827,7 +855,10 @@ async function otpCase(context, evidence, width, _browser) {
             document
               .querySelector('.alternative.selected')
               ?.getAttribute('data-journey-id') ?? null,
-          preference: document.querySelector('select')?.value ?? null,
+          preference:
+            document
+              .querySelector('.route-preferences button[aria-pressed="true"]')
+              ?.textContent?.trim() ?? null,
           map:
             document
               .querySelector('.maplibre-frame')
@@ -849,7 +880,7 @@ async function otpCase(context, evidence, width, _browser) {
       );
       assert.equal(
         beforeRelease.preference,
-        'FASTEST',
+        'Tercepat',
         `preference must stay FASTEST before release`,
       );
       assert.equal(
@@ -875,7 +906,7 @@ async function otpCase(context, evidence, width, _browser) {
       );
       assert.equal(
         afterRelease.preference,
-        'FASTEST',
+        'Tercepat',
         'preference must remain FASTEST after A release',
       );
       assert.equal(

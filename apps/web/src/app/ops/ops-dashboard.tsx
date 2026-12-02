@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { opsApi } from '../../lib/ops-api';
+import { passengerApi } from '../../lib/passenger-api';
 import { LoginView, RoleAwareNavigation } from './auth-ui';
 import { NetworkMap } from './network-map';
 import type {
@@ -30,6 +31,8 @@ export function OpsDashboard({
   >('loading');
   const [scenario, setScenario] = useState<ScenarioView | null>(null);
   const [snapshotId, setSnapshotId] = useState('');
+  const [snapshotInput, setSnapshotInput] = useState('');
+  const [defaultSnapshotError, setDefaultSnapshotError] = useState('');
   const [snapshot, setSnapshot] = useState<NetworkSnapshotView | null>(null);
   const [entities, setEntities] = useState<NetworkStateEntityView[] | null>(
     null,
@@ -50,6 +53,13 @@ export function OpsDashboard({
   const [actionReason, setActionReason] = useState('');
   const [newScenarioName, setNewScenarioName] = useState('');
   const [mutationBusy, setMutationBusy] = useState(false);
+  const [savedScenarioId, setSavedScenarioId] = useState('');
+  const [createdRunId, setCreatedRunId] = useState('');
+  const [scenarioRoute, setScenarioRoute] = useState('');
+  const [scenarioCatalog, setScenarioCatalog] = useState<Awaited<
+    ReturnType<typeof opsApi.operatorCatalog>
+  > | null>(null);
+  const [catalogError, setCatalogError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -78,6 +88,53 @@ export function OpsDashboard({
       );
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (authState !== 'ready' || runId || view === 'experiments') return;
+    let active = true;
+    void passengerApi
+      .config()
+      .then(({ network_snapshot_id }) => {
+        if (!active) return;
+        setSnapshotId((current) => current || network_snapshot_id);
+        setSnapshotInput((current) => current || network_snapshot_id);
+      })
+      .catch(() => {
+        if (active)
+          setDefaultSnapshotError(
+            'Snapshot bawaan belum tersedia. Masukkan ID snapshot jaringan untuk melanjutkan.',
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [authState, view, runId]);
+
+  useEffect(() => {
+    if (authState !== 'ready' || view !== 'scenarios' || !snapshotId) return;
+    const controller = new AbortController();
+    void opsApi
+      .operatorCatalog(
+        snapshotId,
+        scenarioRoute || undefined,
+        controller.signal,
+      )
+      .then((value) => {
+        if (!controller.signal.aborted)
+          setScenarioCatalog((current) =>
+            scenarioRoute && current
+              ? { ...value, routes: current.routes }
+              : value,
+          );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setCatalogError(
+            'Daftar ruas gagal dimuat. Periksa snapshot atau muat ulang.',
+          );
+      });
+    return () => controller.abort();
+  }, [authState, view, snapshotId, scenarioRoute]);
 
   useEffect(() => {
     if (authState !== 'ready') return;
@@ -202,12 +259,12 @@ export function OpsDashboard({
   async function createScenario(event: React.FormEvent) {
     event.preventDefault();
     if (!actionEntityId || !actionReason || !newScenarioName.trim()) {
-      setError('Name, one valid entity UUID, and reason are required.');
+      setError('Pilih ruas dan isi nama serta alasan gangguan.');
       return;
     }
     setMutationBusy(true);
     try {
-      await opsApi.createScenario({
+      const saved = await opsApi.createScenario({
         name: newScenarioName.trim(),
         description: '',
         actions: [
@@ -218,9 +275,8 @@ export function OpsDashboard({
           },
         ],
       });
-      const page = await opsApi.listScenarios({ limit: 25 });
-      setScenarios(page.data);
-      setNextScenarioCursor(page.nextCursor);
+      setSavedScenarioId(saved.scenario_id);
+      setScenarios((current) => [saved, ...current]);
       setNewScenarioName('');
       setActionEntityId('');
       setActionReason('');
@@ -247,19 +303,17 @@ export function OpsDashboard({
 
   async function createRun(scenarioIdValue: string, snapshotIdValue: string) {
     if (!snapshotIdValue.trim()) {
-      setError('Snapshot ID is required to create a run.');
+      setError('Data jaringan belum tersedia.');
       return;
     }
     setMutationBusy(true);
     try {
-      await opsApi.createRun(
+      const created = await opsApi.createRun(
         scenarioIdValue,
         { network_snapshot_id: snapshotIdValue.trim(), configuration: {} },
         crypto.randomUUID(),
       );
-      const page = await opsApi.listRuns({ limit: 25 });
-      setRuns(page.data);
-      setNextRunCursor(page.nextCursor);
+      setCreatedRunId(created.simulation_run_id);
       setError('');
     } catch (cause) {
       setError((cause as Error).message);
@@ -292,12 +346,12 @@ export function OpsDashboard({
 
   const title =
     view === 'network'
-      ? 'Network intelligence'
+      ? 'Peta jaringan'
       : view === 'scenario'
-        ? 'Scenario detail'
+        ? 'Detail simulasi'
         : view === 'scenarios'
-          ? 'Scenario workbench'
-          : 'Experiment runs';
+          ? 'Simulasi dampak'
+          : 'Hasil simulasi';
   return (
     <main className="ops-shell">
       <header className="ops-header">
@@ -305,16 +359,35 @@ export function OpsDashboard({
           <p className="ops-eyebrow">TRANSUM-IN / FR-011</p>
           <h1>{title}</h1>
           <p>
-            Scenario definitions and engine outputs · geometry reflects selected
-            immutable snapshot
+            Analisis jaringan dan hasil simulasi berdasarkan snapshot yang
+            dipilih.
           </p>
         </div>
         {principal && <RoleAwareNavigation principal={principal} />}
       </header>
       <nav className="ops-nav" aria-label="Operator workspace">
-        <a href="/ops/network">Network</a>
-        <a href="/ops/scenarios">Scenarios</a>
-        <a href="/ops/experiments">Experiments</a>
+        <a href="/ops/network">Gangguan</a>
+        <a
+          href="/ops/network?mode=riset"
+          aria-current={view === 'network' ? 'page' : undefined}
+        >
+          Peta jaringan
+        </a>
+        <a
+          href="/ops/scenarios"
+          aria-current={
+            view === 'scenarios' || view === 'scenario' ? 'page' : undefined
+          }
+        >
+          Simulasi dampak
+        </a>
+        <a
+          href="/ops/experiments"
+          aria-current={view === 'experiments' ? 'page' : undefined}
+        >
+          Hasil simulasi
+        </a>
+        <a href="/operator-recovery">Analisis banjir</a>
       </nav>
       <div className="ops-grid">
         <section className="ops-map" aria-label="Network map">
@@ -338,28 +411,29 @@ export function OpsDashboard({
                 className="ops-snapshot-form"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  setSnapshotId(
-                    new FormData(event.currentTarget)
-                      .get('snapshot_id')
-                      ?.toString()
-                      .trim() ?? '',
-                  );
+                  const next = snapshotInput.trim();
+                  if (next === snapshotId) return;
+                  setSnapshotId(next);
                   setSnapshot(null);
                   setEntities(null);
                   setError('');
+                  setDefaultSnapshotError('');
                 }}
               >
-                <label htmlFor="snapshot_id">Network snapshot ID</label>
+                <label htmlFor="snapshot_id">ID snapshot jaringan</label>
                 <input
                   id="snapshot_id"
                   name="snapshot_id"
                   required
                   pattern="[0-9a-fA-F-]{36}"
-                  defaultValue={snapshotId}
-                  placeholder="UUID from network snapshot record"
+                  value={snapshotInput}
+                  onChange={(event) => setSnapshotInput(event.target.value)}
                 />
-                <button type="submit">Load snapshot</button>
+                <button type="submit">Muat snapshot</button>
               </form>
+              {defaultSnapshotError && !snapshotId && (
+                <p role="status">{defaultSnapshotError}</p>
+              )}
               {snapshot && (
                 <>
                   <StateBlock
@@ -400,8 +474,53 @@ export function OpsDashboard({
           {view === 'scenarios' && (
             <>
               <form className="ops-snapshot-form" onSubmit={createScenario}>
-                <h2>Create scenario</h2>
-                <label htmlFor="new_scenario_name">Name</label>
+                <h2>Buat skenario</h2>
+                <p>Uji dampak jika satu ruas ditutup.</p>
+                <label htmlFor="scenario_route">Trayek</label>
+                <select
+                  id="scenario_route"
+                  value={scenarioRoute}
+                  onChange={(event) => {
+                    setScenarioRoute(event.target.value);
+                    setActionEntityId('');
+                    setCatalogError('');
+                    setScenarioCatalog((value) =>
+                      value ? { ...value, segments: [] } : null,
+                    );
+                  }}
+                >
+                  <option value="">Pilih trayek</option>
+                  {scenarioCatalog?.routes.map((route) => (
+                    <option key={route.id} value={route.id}>
+                      {route.code} {route.name}
+                    </option>
+                  ))}
+                </select>
+                <label htmlFor="action_entity_id">Ruas terdampak</label>
+                <select
+                  id="action_entity_id"
+                  required
+                  value={actionEntityId}
+                  disabled={!scenarioCatalog?.segments.length}
+                  onChange={(event) => setActionEntityId(event.target.value)}
+                >
+                  <option value="">Pilih ruas</option>
+                  {scenarioCatalog?.segments.map((segment) => (
+                    <option key={segment.id} value={segment.mobility_entity_id}>
+                      {segment.from} → {segment.to} · Arah{' '}
+                      {segment.direction + 1}
+                    </option>
+                  ))}
+                </select>
+                {(catalogError || defaultSnapshotError) && (
+                  <p role="status">{catalogError || defaultSnapshotError}</p>
+                )}
+                <details>
+                  <summary>Detail jaringan</summary>
+                  <p>Snapshot {snapshotId || 'belum tersedia'}</p>
+                  {actionEntityId && <p>Entitas ruas {actionEntityId}</p>}
+                </details>
+                <label htmlFor="new_scenario_name">Nama skenario</label>
                 <input
                   id="new_scenario_name"
                   required
@@ -410,15 +529,7 @@ export function OpsDashboard({
                   value={newScenarioName}
                   onChange={(event) => setNewScenarioName(event.target.value)}
                 />
-                <label htmlFor="action_entity_id">Entity to block (UUID)</label>
-                <input
-                  id="action_entity_id"
-                  required
-                  pattern="[0-9a-fA-F-]{36}"
-                  value={actionEntityId}
-                  onChange={(event) => setActionEntityId(event.target.value)}
-                />
-                <label htmlFor="action_reason">Reason</label>
+                <label htmlFor="action_reason">Alasan</label>
                 <input
                   id="action_reason"
                   required
@@ -428,13 +539,22 @@ export function OpsDashboard({
                   onChange={(event) => setActionReason(event.target.value)}
                 />
                 <button disabled={mutationBusy} type="submit">
-                  Create scenario
+                  {mutationBusy ? 'Menyimpan…' : 'Simpan skenario'}
                 </button>
               </form>
+              {savedScenarioId && (
+                <p className="ops-state" role="status">
+                  Skenario disimpan.{' '}
+                  <a href={`/ops/scenarios/${savedScenarioId}`}>
+                    Lanjut ke simulasi
+                  </a>
+                </p>
+              )}
+              <h2>Skenario tersimpan</h2>
               {scenarios.length === 0 ? (
                 <StateBlock
-                  title="No scenarios"
-                  detail="Create a scenario against existing mobility entities. No mock scenarios are shown."
+                  title="Belum ada skenario"
+                  detail="Pilih trayek dan ruas untuk membuat skenario pertama."
                 />
               ) : (
                 scenarios.map((item) => (
@@ -443,8 +563,8 @@ export function OpsDashboard({
                       <strong>{item.name}</strong>
                     </a>
                     <p>
-                      {item.status} · v{item.version} · {item.action_count}{' '}
-                      actions · {item.run_count} runs
+                      {item.status} · v{item.version} · {item.action_count} ruas
+                      · {item.run_count} simulasi
                     </p>
                     <p>{item.description}</p>
                     <small>{item.created_at}</small>
@@ -453,7 +573,7 @@ export function OpsDashboard({
               )}
               {nextScenarioCursor && (
                 <button type="button" onClick={() => void loadMoreScenarios()}>
-                  More scenarios
+                  Muat skenario lain
                 </button>
               )}
             </>
@@ -461,10 +581,14 @@ export function OpsDashboard({
           {view === 'experiments' && (
             <>
               <StateBlock
-                title="Experiment records"
-                detail={experimentsState || 'Loading experiment availability…'}
+                title="Arsip eksperimen penelitian"
+                detail={
+                  experimentsState === 'EXPERIMENT_SCHEMA_NOT_INSTALLED'
+                    ? 'Arsip eksperimen belum tersedia pada instalasi ini. Hasil simulasi dapat dibuka di bawah.'
+                    : experimentsState || 'Memeriksa ketersediaan arsip…'
+                }
               />
-              <h2>Simulation runs</h2>
+              <h2>Hasil simulasi</h2>
               <p className="ops-meta">
                 Runs are SIMULATED engine outputs, not full research
                 experiments.
@@ -500,20 +624,14 @@ export function OpsDashboard({
                       />
                       {item.scenario_name} · {item.status}
                     </label>
-                    <p>Run {item.simulation_run_id}</p>
-                    <p>Snapshot {item.network_snapshot_id}</p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSnapshotId(item.network_snapshot_id);
-                        void opsApi
-                          .run(item.simulation_run_id)
-                          .then(setRun)
-                          .catch((cause: Error) => setError(cause.message));
-                      }}
-                    >
-                      Inspect map
-                    </button>
+                    <details>
+                      <summary>Detail simulasi</summary>
+                      <p>Run {item.simulation_run_id}</p>
+                      <p>Snapshot {item.network_snapshot_id}</p>
+                    </details>
+                    <a href={`/ops/experiments?run=${item.simulation_run_id}`}>
+                      Buka hasil
+                    </a>
                   </article>
                 ))
               )}
@@ -527,25 +645,49 @@ export function OpsDashboard({
                 disabled={selectedRunIds.length !== 2}
                 onClick={() => void runComparison()}
               >
-                Compare selected runs
+                Bandingkan dua simulasi
               </button>
               {compare && (
                 <section className="ops-state">
-                  <h2>Engine metric comparison</h2>
+                  <h2>Perbandingan hasil simulasi</h2>
                   {compare.map((item, index) => (
                     <div key={item.impact_id}>
-                      <strong>Run {selectedRunIds[index]}</strong>
+                      <strong>Simulasi {index + 1}</strong>
                       <dl>
                         {Object.entries(item.metrics ?? {}).map(
                           ([key, value]) => (
                             <div key={key}>
-                              <dt>{key}</dt>
+                              <dt>
+                                {(
+                                  {
+                                    directly_exposed: 'Entitas terpapar',
+                                    confirmed_unavailable:
+                                      'Tidak tersedia terkonfirmasi',
+                                    components_before:
+                                      'Komponen jaringan sebelum',
+                                    components_after:
+                                      'Komponen jaringan sesudah',
+                                    connectivity_loss:
+                                      'Kehilangan konektivitas',
+                                    isolated_entities: 'Entitas terisolasi',
+                                    affected_routes: 'Trayek terdampak',
+                                    affected_segments: 'Ruas terdampak',
+                                    unresolved_entities:
+                                      'Entitas belum terpetakan',
+                                    runtime_ms: 'Waktu proses (ms)',
+                                  } as Record<string, string>
+                                )[key] ?? key.replaceAll('_', ' ')}
+                              </dt>
                               <dd>{value}</dd>
                             </div>
                           ),
                         )}
                       </dl>
-                      <small>{item.provenance.references.join(', ')}</small>
+                      <details>
+                        <summary>Sumber perhitungan</summary>
+                        <p>ID simulasi: {selectedRunIds[index]}</p>
+                        <p>{item.provenance.references.join(', ')}</p>
+                      </details>
                     </div>
                   ))}
                 </section>
@@ -557,11 +699,20 @@ export function OpsDashboard({
               <>
                 <ScenarioDetails value={scenario} />
                 <RunCreator
+                  defaultSnapshotId={snapshotId}
                   busy={mutationBusy}
                   onCreate={(snapshotIdValue) =>
                     void createRun(scenario.scenario_id, snapshotIdValue)
                   }
                 />
+                {createdRunId && (
+                  <p className="ops-state" role="status">
+                    Simulasi dibuat.{' '}
+                    <a href={`/ops/experiments?run=${createdRunId}`}>
+                      Buka hasil simulasi
+                    </a>
+                  </p>
+                )}
               </>
             ) : (
               <StateBlock
@@ -591,11 +742,14 @@ export function OpsDashboard({
 function RunCreator({
   busy,
   onCreate,
+  defaultSnapshotId,
 }: {
   busy: boolean;
+  defaultSnapshotId: string;
   onCreate: (snapshotId: string) => void;
 }) {
-  const [snapshotId, setSnapshotId] = useState('');
+  const [override, setOverride] = useState<string | null>(null);
+  const snapshotId = override ?? defaultSnapshotId;
   return (
     <form
       className="ops-snapshot-form"
@@ -604,21 +758,18 @@ function RunCreator({
         onCreate(snapshotId);
       }}
     >
-      <h2>Run against snapshot</h2>
-      <label htmlFor="run_snapshot_id">Finalized network snapshot UUID</label>
-      <input
-        id="run_snapshot_id"
-        required
-        pattern="[0-9a-fA-F-]{36}"
-        value={snapshotId}
-        onChange={(event) => setSnapshotId(event.target.value)}
-      />
-      <p>
-        Run configuration is empty/default. Engine captures scenario, snapshot,
-        and provenance.
-      </p>
-      <button disabled={busy} type="submit">
-        Create simulation run
+      <h2>Jalankan simulasi</h2>
+      <details>
+        <summary>Data jaringan</summary>
+        <label htmlFor="run_snapshot_id">ID snapshot jaringan</label>
+        <input
+          id="run_snapshot_id"
+          value={snapshotId}
+          onChange={(event) => setOverride(event.target.value)}
+        />
+      </details>
+      <button disabled={busy || !snapshotId.trim()} type="submit">
+        {busy ? 'Menjalankan…' : 'Jalankan simulasi'}
       </button>
     </form>
   );

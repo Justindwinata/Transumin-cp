@@ -2,6 +2,16 @@
 const uuid =
   '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const routes: [string, RegExp][] = [
+  ['GET', /^monitoring$/],
+  ['GET', /^monitoring\/targets\?q=[^&]{1,720}$/],
+  ['POST', /^monitoring\/scan$/],
+  [
+    'POST',
+    new RegExp(
+      `^monitoring/${uuid}/(?:submit|dismiss|publish|reject|revoke|restrict|release)$`,
+      'i',
+    ),
+  ],
   ['GET', /^auth\/(?:me|users)$/],
   ['GET', /^admin\/passenger-reports$/],
   [
@@ -11,6 +21,13 @@ const routes: [string, RegExp][] = [
   ['POST', /^auth\/(?:login|logout|users)$/],
   ['GET', new RegExp(`^operator-recovery/analyses/${uuid}$`, 'i')],
   ['POST', /^operator-recovery\/analyses$/],
+  [
+    'GET',
+    new RegExp(
+      `^operator-recovery/analyses/catalog\\?snapshot_id=${uuid}(?:&route_id=${uuid})?$`,
+      'i',
+    ),
+  ],
   ['GET', new RegExp(`^network/(?:snapshots|entities)/${uuid}$`, 'i')],
   ['GET', new RegExp(`^network/snapshots/${uuid}/geometry(?:\\?.*)?$`, 'i')],
   ['GET', new RegExp(`^network/state\\?snapshot_id=${uuid}$`, 'i')],

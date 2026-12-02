@@ -1,5 +1,90 @@
 // DO NOT EDIT MANUALLY. Generated from docs/api/openapi-v1.yaml.
 export interface paths {
+    "/api/v1/monitoring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Analyst or ADMIN. Source evidence, explicit freshness, latest source health and up to 200 findings. RESEARCHER_OPERATOR is the compatibility role code for Analyst. Observations do not imply transit closure. */
+        get: operations["getMonitoringInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description ADMIN only. Up to 30 canonical TransJakarta or Mikrotrans routes in the current finalized transit snapshot. Literal search, no caller-supplied geometry or guessed IDs. */
+        get: operations["searchMonitoringRestrictionTargets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Analyst only. Bounded, deduplicated source fetch. Minimum 30 second cooldown; single database advisory lock across workers. Requires separate review runtime. Feed failure is not evidence of safe roads. */
+        post: operations["scanOperationalSources"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/{findingId}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Analyst submits or dismisses NEW evidence. A different ADMIN publishes or rejects SUBMITTED evidence; ADMIN can revoke PUBLISHED bulletins. Expired evidence cannot be submitted or published. Restrict requires a current canonical route, confirmed service consequence and documented ADMIN_FIELD_REVIEW within 30 minutes. It ingests an UNAVAILABLE service incident into the existing lifecycle, not an inferred flood closure. Release retracts that incident; retries preserve the original evidence and expiry. */
+        post: operations["reviewMonitoringFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring-bulletins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Public minimal fields from approved, unexpired bulletins only. No internal notes, raw evidence, actors or credentials. Poll interval 15 seconds is a client refresh interval, not a realtime guarantee. */
+        get: operations["listPublishedRoadBulletins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/transit/operators": {
         parameters: {
             query?: never;
@@ -486,6 +571,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operator-recovery/analyses/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Lists active bus routes and optional route segments from the specified finalized snapshot. Requires RESEARCHER_OPERATOR or ADMIN. */
+        get: operations["listOperatorRecoveryInputs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operator-recovery/analyses/{analysisId}": {
         parameters: {
             query?: never;
@@ -602,6 +704,62 @@ export interface paths {
         get: operations["getPassengerReport"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journeys/mixed-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Evaluates up to 32 actual stops from full-transit alternatives within a bounded routing budget, independently routes prefixes and estimates CAR continuation, and returns the three earliest computed arrivals including initial waiting, transfer and pickup assumptions. Partial coverage is disclosed. No interpolated stop arrival, provider ETA, booking, or global-optimum claim. Optional owned report scopes avoidance and the confirmed origin/time to its active journey. */
+        post: operations["discoverMixedTransferPrefixes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/journeys/road-estimates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Bounded provider-neutral CAR estimates on the manifested OTP street graph. No live traffic, driver availability, fare, booking, or hazard-passability claim. Pickup waiting and transfer buffers are explicit scenario assumptions. */
+        post: operations["estimateRoadTransfers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/passenger-reports/{reportId}/alternatives": {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bounded opaque owner/session reference; not passenger PII. */
+                "x-journey-owner": components["parameters"]["JourneyOwner"];
+            };
+            path: {
+                reportId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Read-only owner-scoped preview avoiding routes bound to the reported entity. Does not verify the report, modify shared operational state, or mutate journey progress. Starting a returned alternative uses the normal activation contract for a separate continuation journey. */
+        post: operations["createPersonalReportAlternatives"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1574,6 +1732,19 @@ export interface components {
         };
     };
     responses: {
+        /** @description Operational monitoring result envelope */
+        ObjectResponse: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    data: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
         /** @description Snapshot-scoped canonical transit places */
         TransitPlaceCollectionResponse: {
             headers: {
@@ -1834,6 +2005,107 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getMonitoringInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ObjectResponse"];
+            401: components["responses"]["ErrorResponse"];
+            403: components["responses"]["ErrorResponse"];
+        };
+    };
+    searchMonitoringRestrictionTargets: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ObjectResponse"];
+            401: components["responses"]["ErrorResponse"];
+            403: components["responses"]["ErrorResponse"];
+        };
+    };
+    scanOperationalSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: components["responses"]["ObjectResponse"];
+            409: components["responses"]["ErrorResponse"];
+            503: components["responses"]["ErrorResponse"];
+        };
+    };
+    reviewMonitoringFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                findingId: string;
+                action: "submit" | "dismiss" | "publish" | "reject" | "revoke" | "restrict" | "release";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: number;
+                    reason: string;
+                    /** @description Required for publish/restrict; cannot outlive source expiry. */
+                    valid_for_minutes?: number;
+                    /**
+                     * Format: uuid
+                     * @description Required for restrict; canonical route from targets.
+                     */
+                    entity_id?: string;
+                    /** @description Required for restrict. */
+                    evidence_reference?: string;
+                    /**
+                     * Format: date-time
+                     * @description Required for restrict; service evidence within 30 minutes.
+                     */
+                    observed_at?: string;
+                    /**
+                     * @description Required for restrict.
+                     * @constant
+                     */
+                    confirmed?: true;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["ObjectResponse"];
+            400: components["responses"]["ErrorResponse"];
+            403: components["responses"]["ErrorResponse"];
+            404: components["responses"]["ErrorResponse"];
+            409: components["responses"]["ErrorResponse"];
+        };
+    };
+    listPublishedRoadBulletins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["CollectionResponse"];
+        };
+    };
     listTransitOperators: {
         parameters: {
             query?: {
@@ -2375,6 +2647,53 @@ export interface operations {
             422: components["responses"]["ErrorResponse"];
         };
     };
+    listOperatorRecoveryInputs: {
+        parameters: {
+            query: {
+                snapshot_id: string;
+                route_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded catalog of routes and segments, with truncation indicated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        meta: Record<string, never>;
+                        data: {
+                            truncated: boolean;
+                            routes: {
+                                /** Format: uuid */
+                                id: string;
+                                code: string;
+                                name: string;
+                            }[];
+                            segments: {
+                                /** Format: uuid */
+                                id: string;
+                                /** Format: uuid */
+                                mobility_entity_id: string;
+                                /** @enum {integer} */
+                                direction: 0 | 1;
+                                from: string;
+                                to: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["ErrorResponse"];
+            403: components["responses"]["ErrorResponse"];
+            422: components["responses"]["ErrorResponse"];
+        };
+    };
     getOperatorRecoveryAnalysis: {
         parameters: {
             query?: never;
@@ -2549,6 +2868,170 @@ export interface operations {
             200: components["responses"]["PassengerReportResponse"];
             400: components["responses"]["ErrorResponse"];
             404: components["responses"]["ErrorResponse"];
+        };
+    };
+    discoverMixedTransferPrefixes: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bounded opaque owner/session reference; not passenger PII. */
+                "x-journey-owner": components["parameters"]["JourneyOwner"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    origin: components["schemas"]["GeoPoint"];
+                    destination: components["schemas"]["GeoPoint"];
+                    /** Format: date-time */
+                    departure_at: string;
+                    network_snapshot_id: components["schemas"]["Uuid"];
+                    /** @enum {string} */
+                    preference?: "BALANCED" | "FASTEST" | "FEWEST_TRANSFERS" | "LEAST_WALKING";
+                    report_id?: components["schemas"]["Uuid"];
+                };
+            };
+        };
+        responses: {
+            /** @description Independently routed prefixes and the current full-transit arrival used for comparison. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: date-time */
+                            baseline_arrival_at: string;
+                            /** Format: date-time */
+                            departure_at?: string;
+                            available_stop_count?: number;
+                            evaluated_stop_count?: number;
+                            unavailable_stop_count?: number;
+                            search_complete?: boolean;
+                            /** @constant */
+                            scope: "BOUNDED_STOP_DISCOVERY";
+                            /** @constant */
+                            maximum_candidates: 3;
+                            candidates: {
+                                pickup: components["schemas"]["JourneyEndpoint"];
+                                transit_prefix: components["schemas"]["Journey"];
+                                /** Format: date-time */
+                                estimated_arrival_at?: string | null;
+                                estimated_duration_seconds?: number | null;
+                                road_duration_seconds?: number | null;
+                                road_distance_meters?: number | null;
+                                graph_sha256?: string | null;
+                                /** @constant */
+                                pickup_wait_assumption_seconds?: 300;
+                                /** @constant */
+                                transfer_buffer_seconds?: 300;
+                                /** @constant */
+                                evidence_type?: "ESTIMATED";
+                            }[];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["ErrorResponse"];
+            404: components["responses"]["ErrorResponse"];
+            409: components["responses"]["ErrorResponse"];
+            503: components["responses"]["ErrorResponse"];
+        };
+    };
+    estimateRoadTransfers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    candidates: {
+                        key: string;
+                        origin: components["schemas"]["GeoPoint"];
+                        destination: components["schemas"]["GeoPoint"];
+                        /** Format: date-time */
+                        departure_at: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Route model or explicit unavailable result for every candidate. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            key: string;
+                            /** @enum {string} */
+                            status: "AVAILABLE" | "UNAVAILABLE";
+                            duration_seconds: number | null;
+                            distance_meters: number | null;
+                            graph_sha256: string | null;
+                            /** @constant */
+                            evidence_type: "ESTIMATED";
+                            /** @constant */
+                            profile: "CAR";
+                            /** @constant */
+                            pickup_wait_assumption_seconds: 300;
+                            /** @constant */
+                            transfer_buffer_seconds: 300;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["ErrorResponse"];
+        };
+    };
+    createPersonalReportAlternatives: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Bounded opaque owner/session reference; not passenger PII. */
+                "x-journey-owner": components["parameters"]["JourneyOwner"];
+            };
+            path: {
+                reportId: components["schemas"]["Uuid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Private alternatives, no transit, or confirmation of alighting required. Provider ETA and booking are not supplied. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            report_id: components["schemas"]["Uuid"];
+                            original_journey_id: components["schemas"]["Uuid"];
+                            progress_revision: number;
+                            /** @constant */
+                            scope: "PERSONAL_AVOIDANCE";
+                            /** @enum {string} */
+                            status: "AVAILABLE" | "NO_TRANSIT" | "CONFIRM_ALIGHTING";
+                            anchor: components["schemas"]["JourneyEndpoint"];
+                            destination: components["schemas"]["JourneyEndpoint"];
+                            requires_anchor_confirmation?: boolean;
+                            alternatives: components["schemas"]["Journey"][];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["ErrorResponse"];
+            404: components["responses"]["ErrorResponse"];
+            409: components["responses"]["ErrorResponse"];
+            503: components["responses"]["ErrorResponse"];
         };
     };
     listAdminPassengerReports: {

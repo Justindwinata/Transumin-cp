@@ -36,7 +36,8 @@ export function NetworkMap({ snapshotId }: { snapshotId: string }) {
     map.addControl(new NavigationControl({ showCompass: false }));
     const load = async () => {
       request?.abort();
-      request = new AbortController();
+      const current = new AbortController();
+      request = current;
       const b = map.getBounds();
       const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].join(
         ',',
@@ -48,20 +49,24 @@ export function NetworkMap({ snapshotId }: { snapshotId: string }) {
         { setData: (value: unknown) => void } | undefined;
       source?.setData({ type: 'FeatureCollection', features: [] });
       try {
-        const result = await opsApi.geometry(snapshotId, bbox, request.signal);
-        if (!alive || request.signal.aborted) return;
+        const result = await opsApi.geometry(snapshotId, bbox, current.signal);
+        if (!alive || current.signal.aborted) return;
         setData(result);
         source?.setData({
           type: 'FeatureCollection',
           features: result.features,
         });
       } catch (cause) {
-        if (alive && !(cause instanceof Error && cause.name === 'AbortError'))
+        if (
+          alive &&
+          !current.signal.aborted &&
+          !(cause instanceof Error && cause.name === 'AbortError')
+        )
           setError(
             'Network geometry unavailable. Use snapshot state and run details.',
           );
       } finally {
-        if (alive) setLoading(false);
+        if (alive && !current.signal.aborted) setLoading(false);
       }
     };
     map.on('load', () => {

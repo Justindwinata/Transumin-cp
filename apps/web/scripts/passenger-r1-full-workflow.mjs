@@ -318,7 +318,7 @@ async function planFromUi(preference) {
   }
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120_000 });
   return list;
@@ -530,7 +530,7 @@ try {
       assert.ok((await rendered.count()) > 0, 'easiest subset not rendered');
       const flagged = await page
         .getByRole('region', { name: 'Pilihan perjalanan' })
-        .getByRole('button')
+        .locator('button[data-journey-id]')
         .evaluateAll((buttons) =>
           buttons
             .filter((button) =>
@@ -549,7 +549,7 @@ try {
       assert.equal(easiestIds.length, 1, 'single-candidate easiest mismatch');
     await page
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button')
+      .locator('button[data-journey-id]')
       .first()
       .waitFor({ timeout: 120_000 });
     const shot = await snapshotScreenshot('choices-three-preferences');
@@ -617,7 +617,7 @@ try {
     );
     await page
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button')
+      .locator('button[data-journey-id]')
       .nth(plans.indexOf(active))
       .click();
     await page.locator('.leg-list').first().waitFor();

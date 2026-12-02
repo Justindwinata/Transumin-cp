@@ -19,7 +19,18 @@ export type RouterPlanRequest = JourneyPlanRequest &
     attempt: number;
   }>;
 
+export type RoadTransferEstimate = Readonly<{
+  durationSeconds: number;
+  distanceMeters: number;
+  graphSha256: string;
+  evidenceType: 'ESTIMATED';
+}>;
 export interface JourneyRoutingPort {
+  estimateRoadTransfer?(
+    origin: JourneyPlanRequest['origin'],
+    destination: JourneyPlanRequest['destination'],
+    departureAt: string,
+  ): Promise<RoadTransferEstimate | null>;
   planJourney(
     request: RouterPlanRequest,
   ): Promise<readonly JourneyAlternative[]>;

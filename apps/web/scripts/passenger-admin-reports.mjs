@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { chromium } from 'playwright-core';
+import { chromium, request as playwrightRequest } from 'playwright-core';
 import { assertCp2Runtime } from './cp2-runtime-guard.mjs';
 
 await assertCp2Runtime();
@@ -24,6 +24,7 @@ const summary = {
   results: [],
 };
 const contexts = [];
+const expiryClients = [];
 async function context(width = 1280) {
   const ctx = await browser.newContext({
     viewport: { width, height: 900 },
@@ -173,12 +174,13 @@ try {
     await adminPage
       .getByRole('textbox', { name: 'Referensi bukti lapangan', exact: true })
       .fill(review.evidence_reference);
-    const localObservation = await adminPage.evaluate((value) => {
-      const d = new Date(value);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    }, review.observed_at);
+    const localObservation = new Date(
+      Date.parse(review.observed_at) + 7 * 3600_000,
+    )
+      .toISOString()
+      .slice(0, 16);
     await adminPage
-      .getByLabel('Waktu observasi (waktu perangkat)', { exact: true })
+      .getByLabel('Waktu observasi (WIB)', { exact: true })
       .fill(localObservation);
     await adminPage
       .getByRole('spinbutton', { name: 'Masa berlaku (menit)', exact: true })
@@ -343,6 +345,20 @@ try {
           r.segments.every((l) => l.route_short_name !== '6H'),
         ),
       );
+      // Natural expiry is an HTTP assertion. Preserve cookies in independent
+      // request clients, then release the browser instead of retaining idle tabs.
+      const expiryRider = await playwrightRequest.newContext({
+        ignoreHTTPSErrors: true,
+        storageState: await newRider.storageState(),
+        extraHTTPHeaders: { origin: web },
+      });
+      const expiryAdmin = await playwrightRequest.newContext({
+        ignoreHTTPSErrors: true,
+        storageState: await admin.storageState(),
+        extraHTTPHeaders: { origin: web },
+      });
+      expiryClients.push(expiryRider, expiryAdmin);
+      await browser.close();
       while (Date.now() <= Date.parse(expiryRecord.expires_at) + 1500) {
         console.log(
           JSON.stringify({
@@ -364,7 +380,7 @@ try {
           ),
         );
       }
-      const after = await newRider.request.post(
+      const after = await expiryRider.post(
         `${web}/api/passenger/journeys/plan`,
         { data: input, timeout: 120000 },
       );
@@ -377,7 +393,7 @@ try {
       );
       const history = (
         await (
-          await admin.request.get(`${web}/api/v1/admin/passenger-reports`)
+          await expiryAdmin.get(`${web}/api/v1/admin/passenger-reports`)
         ).json()
       ).data.find((r) => r.report_id === expiryReport.report_id);
       assert.ok(history.actor_user_id && history.evidence_reference);
@@ -414,6 +430,7 @@ try {
     join(dir, 'admin-reports.json'),
     JSON.stringify(summary, null, 2) + '\n',
   );
+  for (const client of expiryClients) await client.dispose();
   for (const ctx of contexts) await ctx.close();
   await browser.close();
 }

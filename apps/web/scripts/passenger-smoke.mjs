@@ -15,10 +15,12 @@ const originLatitude = -6.108205;
 
 const client = await playwrightRequest.newContext({
   baseURL: base,
+  timeout: 40_000, // Observe the proxy's 30s failure response instead of timing out first.
   extraHTTPHeaders: { origin: base },
 });
 const otherClient = await playwrightRequest.newContext({
   baseURL: base,
+  timeout: 40_000, // Observe the proxy's 30s failure response instead of timing out first.
   extraHTTPHeaders: { origin: base },
 });
 

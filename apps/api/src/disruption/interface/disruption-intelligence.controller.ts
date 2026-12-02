@@ -20,6 +20,7 @@ import {
   type ScenarioActionInput,
 } from '../application/disruption-intelligence.service.js';
 import { AuthGuard, Roles, RolesGuard } from '../../auth/auth.guard.js';
+import { validUuid } from '../../operator-recovery/application/operator-recovery.service.js';
 
 function envelope(data: unknown): Record<string, unknown> {
   return {
@@ -107,6 +108,24 @@ export class DisruptionIntelligenceController {
       }>;
     },
   ): Promise<Record<string, unknown>> {
+    if (
+      !body ||
+      typeof body.name !== 'string' ||
+      !body.name.trim() ||
+      !Array.isArray(body.actions) ||
+      body.actions.length < 1 ||
+      body.actions.length > 100 ||
+      body.actions.some(
+        (action) =>
+          !action ||
+          !validUuid(action.mobility_entity_id) ||
+          typeof action.reason !== 'string' ||
+          !action.reason.trim(),
+      )
+    )
+      throw new BadRequestException(
+        'Nama, ruas dan alasan skenario wajib diisi.',
+      );
     const scenario = await this.intelligence.createScenario({
       name: body.name,
       description: body.description,
@@ -140,6 +159,14 @@ export class DisruptionIntelligenceController {
       configuration: Record<string, unknown>;
     },
   ): Promise<Record<string, unknown>> {
+    if (
+      !validUuid(scenarioId) ||
+      !validUuid(body?.network_snapshot_id) ||
+      !idempotencyKey?.trim()
+    )
+      throw new BadRequestException(
+        'ID skenario, ID snapshot, dan kunci permintaan harus valid.',
+      );
     return envelope(
       mapRun(
         await this.intelligence.createAndExecuteRun({

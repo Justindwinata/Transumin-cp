@@ -168,6 +168,9 @@ async function main() {
     '202610180001_copilot_audit',
     '202610190001_auth_foundation',
     '202610190002_operator_recovery',
+    '202610200001_admin_field_review',
+    '202612010001_operator_monitoring',
+    '202612020001_monitor_restrictions',
   ];
   const migrator = new Migrator({
     db,
@@ -191,6 +194,27 @@ async function main() {
     })),
   );
   assert.equal((await migrateToLatest(db)).length, 0);
+  const rollbackMonitor = await migrator.migrateDown();
+  assert.equal(rollbackMonitor.error, undefined);
+  assert.equal(
+    rollbackMonitor.results?.[0]?.migrationName,
+    '202612010001_operator_monitoring',
+    '202612020001_monitor_restrictions',
+  );
+  const rollbackReview = await migrator.migrateDown();
+  assert.equal(rollbackReview.error, undefined);
+  assert.equal(rollbackReview.results?.[0]?.status, 'Success');
+  assert.equal(
+    rollbackReview.results?.[0]?.migrationName,
+    '202610200001_admin_field_review',
+  );
+  const authorityAfterRollback = await pool.query(
+    "select pg_get_constraintdef(oid) as definition from pg_constraint where conname='operational_observation_authority_check' and conrelid='twin.operational_observation'::regclass",
+  );
+  assert.equal(authorityAfterRollback.rows.length, 1);
+  assert.ok(
+    !authorityAfterRollback.rows[0].definition.includes('ADMIN_FIELD_REVIEW'),
+  );
   const rollback = await migrator.migrateDown();
   assert.equal(rollback.error, undefined);
   assert.equal(rollback.results?.[0]?.status, 'Success');
@@ -246,6 +270,11 @@ async function main() {
     },
     {
       migrationName: '202610190002_operator_recovery',
+      direction: 'Up',
+      status: 'Success',
+    },
+    {
+      migrationName: '202610200001_admin_field_review',
       direction: 'Up',
       status: 'Success',
     },

@@ -133,6 +133,7 @@ try {
         'delayed-commit',
       ]) {
         const context = await browser.newContext({
+          ignoreHTTPSErrors: true, // Owned loopback self-signed HTTPS rehearsal.
           viewport: { width, height: width < 600 ? 844 : 900 },
         });
         const evidence = { status: 'RUNNING' };
@@ -154,6 +155,7 @@ try {
       }
 
       const context = await browser.newContext({
+        ignoreHTTPSErrors: true, // Owned loopback self-signed HTTPS rehearsal.
         viewport: { width, height: width < 600 ? 844 : 900 },
       });
       const evidence = { status: 'RUNNING' };
@@ -313,6 +315,9 @@ async function faultCase(browser, context, kind, evidence) {
       await page
         .getByRole('heading', { name: 'Perjalanan aktif Anda' })
         .waitFor({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Gangguan', exact: true }).click();
+      if (!(await reconcileBtn(page).isVisible()))
+        await page.locator('.report-composer > summary').click();
       await reconcileBtn(page).waitFor({ timeout: 30_000 });
       await assertPending(page, pendingStorageKey, key, posts[0].body);
       assert.equal(await submitBtn(page).isDisabled(), true);
@@ -482,7 +487,7 @@ async function activateJourney(page, context) {
   assert.ok(Array.isArray(data(plan.body)) && data(plan.body).length > 0);
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120_000 });
   const activateWait = page.waitForResponse(
@@ -556,7 +561,7 @@ async function assertApiContract(
   evidence.distinct_key_report_id = secondReport.report_id;
   evidence.distinct_key_sha256 = sha256(secondKey);
 
-  const foreign = await browser.newContext();
+  const foreign = await browser.newContext({ ignoreHTTPSErrors: true });
   try {
     const wrongOwner = await apiGet(
       foreign,
@@ -574,7 +579,7 @@ async function assertApiContract(
   );
   assert.equal((await apiGet(context, 'passenger-reports')).status, 400);
 
-  const expired = await browser.newContext();
+  const expired = await browser.newContext({ ignoreHTTPSErrors: true });
   try {
     const expiredAt = Math.floor(Date.now() / 1000) - 60;
     const value = `${owner}.${expiredAt}.${signSession(owner, expiredAt)}`;
@@ -625,8 +630,10 @@ async function apiGet(context, resource) {
 
 async function fillReport(page, description) {
   await page.getByRole('button', { name: 'Gangguan', exact: true }).click();
+  if (!(await page.locator('#report-target').isVisible()))
+    await page.locator('.report-composer > summary').click();
   await page
-    .getByLabel('Lokasi atau layanan pada sisa perjalanan')
+    .getByLabel('Bagian perjalanan yang terganggu')
     .selectOption({ index: 1 });
   await page.getByLabel('Waktu kejadian (WIB)').fill('2026-10-02T08:04');
   await page.getByLabel('Keterangan').fill(description);
@@ -668,6 +675,7 @@ async function twoTabCase(context, evidence) {
   };
   attachCollector(pageA, 'A');
   attachCollector(pageB, 'B');
+  const held = [];
   try {
     const { owner, journeyId } = await activateJourney(pageA, context);
     evidence.owner_sha256 = sha256(owner);
@@ -688,32 +696,51 @@ async function twoTabCase(context, evidence) {
     const pendingKey = `${PENDING_PREFIX}.${journeyId}`;
     // Hold both real POST responses. This exposes native lock allocation and
     // shared-storage convergence before either tab can clear pending identity.
-    const held = [];
     const holdPost = async (route) => {
       if (route.request().method() !== 'POST') return route.continue();
       held.push(route);
     };
     await pageA.route(REPORT_PATH, holdPost);
     await pageB.route(REPORT_PATH, holdPost);
-    await Promise.all([submitBtn(pageA).click(), submitBtn(pageB).click()]);
-    await withDeadline('both tab POSTs', 10_000, async () => {
-      while (held.length !== 2) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
+    const tabs = [pageA, pageB];
+    const clickResults = await Promise.allSettled(
+      tabs.map((tab) => submitBtn(tab).click({ timeout: 3000 })),
+    );
+    assert.ok(
+      held.length >= 1 && held.length <= 2,
+      'No report POST reached the held boundary',
+    );
+    for (const [index, result] of clickResults.entries()) {
+      if (result.status === 'rejected') {
+        assert.match(String(result.reason), /Timeout/);
+        assert.equal(
+          await submitBtn(tabs[index]).isDisabled(),
+          true,
+          'A blocked second click is valid only when cross-tab synchronization disabled submission',
+        );
       }
+    }
+    evidence.concurrent_posts = held.length;
+    evidence.second_click_suppressed = clickResults.some(
+      (result) => result.status === 'rejected',
+    );
+    const committed = context.waitForEvent('response', {
+      predicate: (response) =>
+        response.url().endsWith('/api/passenger/passenger-reports') &&
+        response.request().method() === 'POST',
+      timeout: 30000,
     });
     await Promise.all(held.map((route) => route.continue()));
-    await Promise.all([
-      pageA
+    assert.equal((await committed).status(), 201);
+    for (const tab of tabs) {
+      // A tab whose duplicate click was prevented still reconciles read-only.
+      if (await reconcileBtn(tab).count()) await reconcileBtn(tab).click();
+      await tab
         .getByRole('status')
         .filter({ hasText: /Laporan tersimpan/i })
         .first()
-        .waitFor({ timeout: 40_000 }),
-      pageB
-        .getByRole('status')
-        .filter({ hasText: /Laporan tersimpan/i })
-        .first()
-        .waitFor({ timeout: 40_000 }),
-    ]);
+        .waitFor({ timeout: 40000 });
+    }
     assert.ok(posts.length >= 1, 'two-tab produced no POST');
     const keys = [...new Set(posts.map((p) => p.key).filter(Boolean))];
     assert.equal(
@@ -736,23 +763,23 @@ async function twoTabCase(context, evidence) {
     );
     assert.equal(lookupA.status, 200);
     assert.equal(data(lookupA.body)?.report_id, rows[0].id);
-    // Both tabs should show same report id in status text
-    const statusA = await pageA
-      .getByRole('status')
-      .filter({ hasText: /Laporan tersimpan/i })
-      .first()
-      .innerText();
-    const statusB = await pageB
-      .getByRole('status')
-      .filter({ hasText: /Laporan tersimpan/i })
-      .first()
-      .innerText();
-    const uuidRe =
-      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-    const idA = statusA.match(uuidRe)?.[0] ?? '';
-    const idB = statusB.match(uuidRe)?.[0] ?? '';
-    assert.equal(idA, rows[0].id, 'tab A report id diverged from DB');
-    assert.equal(idB, rows[0].id, 'tab B report id diverged from DB');
+    // UUID is disclosed on the report history article, not status copy.
+    async function visibleReportId(tab) {
+      await tab.locator('.report-history > summary').click();
+      const article = tab.getByRole('article', {
+        name: `Laporan ${rows[0].id}`,
+        exact: true,
+      });
+      await article.waitFor();
+      return (await article.getAttribute('aria-label')).replace(
+        /^Laporan /,
+        '',
+      );
+    }
+    const idA = await visibleReportId(pageA);
+    const idB = await visibleReportId(pageB);
+    assert.equal(idA, rows[0].id);
+    assert.equal(idB, rows[0].id);
     assert.equal(
       await pageA.evaluate((k) => localStorage.getItem(k), pendingKey),
       null,
@@ -784,6 +811,9 @@ async function twoTabCase(context, evidence) {
     await pageB
       .getByRole('heading', { name: 'Perjalanan aktif Anda' })
       .waitFor({ timeout: 30_000 });
+    await pageB.getByRole('button', { name: 'Gangguan', exact: true }).click();
+    if (!(await pageB.locator('#report-target').isVisible()))
+      await pageB.locator('.report-composer > summary').click();
     let abortPosts = [];
     await pageA.route(REPORT_PATH, async (route) => {
       if (route.request().method() === 'POST') {
@@ -858,15 +888,22 @@ async function twoTabCase(context, evidence) {
       .filter({ hasText: /Laporan tersimpan/i })
       .first()
       .waitFor({ timeout: 20_000 });
-    const statusAfterRecheck = await pageB
-      .getByRole('status')
-      .filter({ hasText: /Laporan tersimpan/i })
-      .first()
-      .innerText();
-    assert.ok(
-      statusAfterRecheck.includes(replayRows[0].id),
-      'other tab recheck did not converge to replay id',
-    );
+    if (
+      !(await pageB
+        .getByRole('article', {
+          name: `Laporan ${replayRows[0].id}`,
+          exact: true,
+        })
+        .isVisible())
+    ) {
+      await pageB.locator('.report-history > summary').click();
+    }
+    await pageB
+      .getByRole('article', {
+        name: `Laporan ${replayRows[0].id}`,
+        exact: true,
+      })
+      .waitFor();
     assert.equal(
       await pageB.evaluate((k) => localStorage.getItem(k), pendingKey),
       null,
@@ -879,6 +916,7 @@ async function twoTabCase(context, evidence) {
       pending_cleared_both: true,
     };
   } finally {
+    await Promise.all(held.map((route) => route.abort().catch(() => {})));
     await pageA.unrouteAll({ behavior: 'wait' }).catch(() => {});
     await pageB.unrouteAll({ behavior: 'wait' }).catch(() => {});
     await pageA.close().catch(() => {});

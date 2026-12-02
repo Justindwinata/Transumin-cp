@@ -1,7 +1,19 @@
 'use client';
+import { OperationalBulletins } from '../components/operational-bulletins';
+import { labelledDestination } from '../lib/external-handoff';
 
 import {
   BusIcon,
+  LightningIcon,
+  ScalesIcon,
+  NavigationArrowIcon,
+  CrosshairIcon,
+  HashIcon,
+  CheckCircleIcon,
+  CaretUpIcon,
+  CaretDownIcon,
+  SlidersHorizontalIcon,
+  PencilSimpleIcon,
   MapTrifoldIcon,
   PathIcon,
   ChartBarIcon,
@@ -27,17 +39,18 @@ import {
   nextRecoveryAttempt,
   recoverySource,
   type RecoverySource,
+  type PersonalAlternatives,
 } from '../lib/passenger-api';
 import { DEMO_REPLAY } from '../lib/demo-replay';
 import { useDeviceLocation } from '../lib/use-device-location';
 import { gpsNavigationReady, gpsMapReady } from '../lib/device-location';
+import { HybridOptions } from '../components/hybrid-options';
 import { ExternalHandoff } from '../components/external-handoff';
 import {
   OFF_ROUTE_HISTORY,
   distanceToPathMeters,
   isOffRoute,
   isWalkingMode,
-  manuallyAdvanceManeuver,
   modeNavLabel,
   navigationMode,
   navigationScopeKey,
@@ -45,6 +58,7 @@ import {
   pathPoints,
   prepareWalkNavigation,
   initialWalkProgress,
+  manuallyAdvanceManeuver,
   walkGeometryIdentity,
   updateWalkProgress,
   type WalkProgress,
@@ -53,9 +67,8 @@ import {
 import type { JourneyMapPoint } from './journey-map';
 import { PlaceSearch } from './place-search';
 import { JourneyMap } from './journey-map';
-import { OperatorSchedules } from '../components/operator-schedules';
 import { NavigationHud } from '../components/navigation-hud';
-import { CopilotDrawer } from '../components/copilot-drawer';
+import { JourneyBreakdown } from '../components/journey-breakdown';
 import {
   recoveryComparisonSource,
   canReplayPendingReport,
@@ -74,12 +87,8 @@ import {
   modeName,
   parsePoint,
   passengerRouteName,
-  rankingExplanation,
-  rankingFingerprint,
-  sameRankingCandidate,
   recoveryPart,
   recoveryPartLabel,
-  recoverySummary,
   remainingReportTargets,
   isValidReportDescription,
   passengerReportStatusLabel,
@@ -113,10 +122,83 @@ function ModeIcon({ mode }: { mode: Journey['segments'][number]['mode'] }) {
   return <Icon size={18} weight="regular" aria-hidden="true" />;
 }
 
+function JourneyPreferences({
+  value,
+  onChange,
+}: {
+  value: JourneyPreference;
+  onChange: (value: JourneyPreference) => void;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = track.current;
+    if (!node) return;
+    const measure = () => {
+      const selected = node.querySelector<HTMLElement>(
+        'button[aria-pressed="true"]',
+      );
+      if (!selected || !selected.offsetWidth) return;
+      node.style.setProperty('--pill-x', `${selected.offsetLeft}px`);
+      node.style.setProperty('--pill-y', `${selected.offsetTop}px`);
+      node.style.setProperty('--pill-w', `${selected.offsetWidth}px`);
+      node.style.setProperty('--pill-h', `${selected.offsetHeight}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [value]);
+  return (
+    <fieldset className="route-preferences">
+      <legend>Gaya perjalanan</legend>
+      <div ref={track} className="preference-motion-track">
+        {(
+          [
+            ['BALANCED', 'Seimbang', ScalesIcon],
+            ['FASTEST', 'Tercepat', LightningIcon],
+            ['FEWEST_TRANSFERS', 'Sedikit pindah', PathIcon],
+            ['LEAST_WALKING', 'Sedikit jalan', PersonSimpleWalkIcon],
+          ] as const
+        ).map(([option, label, Icon]) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={value === option}
+            onClick={() => onChange(option)}
+          >
+            <Icon size={16} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function PassengerApp() {
+  type HybridHandoff = {
+    journeyId: string;
+    pickup: Journey['segments'][number]['to'];
+    destination: Journey['segments'][number]['to'];
+    expiresAt: number;
+  };
+  const [hybridHandoff, setHybridHandoff] = useState<HybridHandoff | null>(
+    null,
+  );
+  const [personalResult, setPersonalResult] =
+    useState<PersonalAlternatives | null>(null);
+  const [personalLoading, setPersonalLoading] = useState(false);
+  const [personalError, setPersonalError] = useState('');
+  const [personalPreview, setPersonalPreview] = useState<Journey | null>(null);
+  const personalRequest = useRef(0);
   const [workspaceView, setWorkspaceView] = useState<
     'plan' | 'active' | 'disruptions' | 'map'
   >('plan');
+  const [plannerExpanded, setPlannerExpanded] = useState(true);
+  const [routesExpanded, setRoutesExpanded] = useState(true);
+  const [hybridExpanded, setHybridExpanded] = useState(false);
+  const [settingsExpanded, setSettingsExpanded] = useState(false);
+  const [reportComposerOpen, setReportComposerOpen] = useState(true);
   const [detailExpanded, setDetailExpanded] = useState(false);
   const [mapOverviewRevision, setMapOverviewRevision] = useState(0);
   const [deviceRecenterRevision, setDeviceRecenterRevision] = useState(0);
@@ -133,8 +215,6 @@ export function PassengerApp() {
   const [destinationLon, setDestinationLon] = useState('');
   const [departure, setDeparture] = useState('');
   const [preference, setPreference] = useState<JourneyPreference>('BALANCED');
-  const preferenceRef = useRef<JourneyPreference>('BALANCED');
-  const [rankingMessage, setRankingMessage] = useState('');
   const [progressAt, setProgressAt] = useState('');
   const [alternatives, setAlternatives] = useState<Journey[]>([]);
   const [selected, setSelected] = useState<Journey | null>(null);
@@ -248,7 +328,6 @@ export function PassengerApp() {
     destination: { latitude: number; longitude: number };
     departure: string;
   } | null>(null);
-  const lastBest = useRef<ReturnType<typeof rankingFingerprint> | null>(null);
 
   function toggleMapView() {
     setWorkspaceView((current) => {
@@ -259,6 +338,11 @@ export function PassengerApp() {
   }
 
   function commitCurrentJourney(journey: Journey) {
+    personalRequest.current += 1;
+    setPersonalResult(null);
+    setPersonalPreview(null);
+    setPersonalLoading(false);
+    setPersonalError('');
     activeGeneration.current += 1;
     activeRef.current = journey;
     recoveryJourney.current = recoverySource(journey);
@@ -272,7 +356,9 @@ export function PassengerApp() {
     setReportsLoading(true);
     setReportsError('');
     try {
-      setReports(await passengerApi.listReports(journeyId));
+      const loadedReports = await passengerApi.listReports(journeyId);
+      setReports(loadedReports);
+      if (loadedReports.length > 0) setReportComposerOpen(false);
     } catch (cause) {
       setReportsError(errorMessage(cause));
     } finally {
@@ -644,16 +730,6 @@ export function PassengerApp() {
     departureAt: string,
     requested: JourneyPreference,
   ) {
-    const priorPref = preferenceRef.current;
-    const priorFingerprint =
-      lastPlan.current &&
-      lastPlan.current.origin.latitude === origin.latitude &&
-      lastPlan.current.origin.longitude === origin.longitude &&
-      lastPlan.current.destination.latitude === destination.latitude &&
-      lastPlan.current.destination.longitude === destination.longitude &&
-      lastPlan.current.departure === departureAt
-        ? lastBest.current
-        : null;
     const requestId = ++planRequestId.current;
     planRequest.current?.controller.abort();
     const controller = new AbortController();
@@ -661,9 +737,9 @@ export function PassengerApp() {
     lastPlan.current = { origin, destination, departure: departureAt };
     setError('');
     setMessage('');
-    setRankingMessage('');
     setBusy('search');
     setAlternatives([]);
+    setHybridExpanded(false);
     setSelected(null);
     try {
       if (!snapshotId)
@@ -685,29 +761,13 @@ export function PassengerApp() {
       );
       if (requestId !== planRequestId.current) return;
       setAlternatives(results);
+      setRoutesExpanded(true);
+      setPlannerExpanded(results.length === 0);
       const best = results[0];
       setSelected(best ?? null);
-      preferenceRef.current = requested;
-      const fingerprint = best ? rankingFingerprint(best) : null;
-      lastBest.current = fingerprint;
-      if (best && fingerprint) {
-        if (
-          priorFingerprint &&
-          requested !== priorPref &&
-          sameRankingCandidate(priorFingerprint, fingerprint)
-        ) {
-          setRankingMessage(
-            rankingExplanation(
-              priorPref,
-              requested,
-              fingerprint,
-              results.length,
-            ),
-          );
-        }
-      } else {
+      if (!best) {
         setMessage(
-          'No journey was found for this place and departure time. Try another time or destination.',
+          'Rute belum ditemukan. Coba waktu berangkat atau tujuan lain.',
         );
       }
     } catch (cause) {
@@ -728,16 +788,15 @@ export function PassengerApp() {
     planRequest.current?.controller.abort();
     planRequest.current = null;
     lastPlan.current = null;
-    lastBest.current = null;
     setAlternatives([]);
+    setHybridExpanded(false);
     setSelected(null);
-    setRankingMessage('');
     setBusy((current) => (current === 'search' ? null : current));
   }
 
   function changePreference(next: JourneyPreference) {
     // Preference state updates visibly even when replanning is not allowed.
-    setRankingMessage('');
+    setHybridExpanded(false);
     setPreference(next);
     if (!lastPlan.current) return;
     try {
@@ -865,23 +924,98 @@ export function PassengerApp() {
     );
   }
 
-  async function activate() {
-    if (!selected) return;
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('transumin.hybrid-handoff');
+      const saved = raw ? (JSON.parse(raw) as HybridHandoff) : null;
+      if (
+        saved &&
+        typeof saved.expiresAt === 'number' &&
+        saved.pickup &&
+        typeof saved.pickup.name === 'string' &&
+        saved.destination &&
+        typeof saved.destination.name === 'string' &&
+        saved.journeyId === active?.journey_id &&
+        saved.expiresAt > Date.now()
+      )
+        setHybridHandoff(saved);
+      else {
+        if (saved && saved.expiresAt <= Date.now())
+          localStorage.removeItem('transumin.hybrid-handoff');
+        setHybridHandoff((current) =>
+          current &&
+          current.journeyId === active?.journey_id &&
+          current.expiresAt > Date.now()
+            ? current
+            : null,
+        );
+      }
+    } catch {
+      setHybridHandoff((current) =>
+        current &&
+        current.journeyId === active?.journey_id &&
+        current.expiresAt > Date.now()
+          ? current
+          : null,
+      );
+    }
+  }, [active?.journey_id]);
+
+  function saveHybridHandoff(handoff: HybridHandoff) {
+    setHybridHandoff(handoff);
+    try {
+      localStorage.setItem('transumin.hybrid-handoff', JSON.stringify(handoff));
+    } catch {
+      setMessage(
+        'Lanjutan tersedia pada sesi ini. Salin titik jemput dan tujuan sebelum menutup halaman karena penyimpanan perangkat tidak tersedia.',
+      );
+    }
+  }
+
+  async function startHybridPrefix(
+    prefix: Journey,
+    pickup: Journey['segments'][number]['to'],
+    destination: Journey['segments'][number]['to'],
+  ) {
+    const started = await activate(prefix);
+    if (!started) return;
+    const handoff = {
+      journeyId: started.journey_id,
+      pickup,
+      destination,
+      expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+    };
+    saveHybridHandoff(handoff);
+  }
+
+  async function activate(
+    candidate: Journey | null = selected,
+    carryHandoff = false,
+  ) {
+    if (!candidate) return;
+    const pendingHandoff =
+      carryHandoff && hybridHandoff?.journeyId === activeRef.current?.journey_id
+        ? hybridHandoff
+        : null;
     setBusy('activate');
     setError('');
     setMessage('');
     try {
-      const historical = Date.parse(selected.start_at) < Date.now() - 60_000;
-      const keyName = `${activationKey}.${selected.journey_id}`;
+      const historical = Date.parse(candidate.start_at) < Date.now() - 60_000;
+      const keyName = `${activationKey}.${candidate.journey_id}`;
       const attemptKey = localStorage.getItem(keyName) ?? crypto.randomUUID();
       localStorage.setItem(keyName, attemptKey);
       const journey = await passengerApi.activate(
-        selected,
+        candidate,
         attemptKey,
-        historical ? selected.start_at : undefined,
+        historical ? candidate.start_at : undefined,
       );
       localStorage.removeItem(keyName);
       commitCurrentJourney(journey);
+      if (pendingHandoff) {
+        const rebound = { ...pendingHandoff, journeyId: journey.journey_id };
+        saveHybridHandoff(rebound);
+      }
       setRecoveryStatus(null);
       acceptingRecovery.current = null;
       setAlerts([]);
@@ -897,6 +1031,7 @@ export function PassengerApp() {
           ? 'Perjalanan uji dimulai memakai jadwal historis. Tandai tahapan secara manual.'
           : 'Perjalanan dimulai. Tandai tahapan secara manual; lokasi perangkat bersifat opsional.',
       );
+      return journey;
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -965,7 +1100,9 @@ export function PassengerApp() {
       commitCurrentJourney(updated);
       setMessage(
         updated.status === 'COMPLETED'
-          ? 'Perjalanan selesai.'
+          ? hybridHandoff?.journeyId === updated.journey_id
+            ? 'Bagian angkutan umum selesai. Lanjutkan dengan kendaraan daring.'
+            : 'Perjalanan selesai.'
           : `${next} dari ${updated.segments.length} bagian perjalanan selesai.`,
       );
     } catch (cause) {
@@ -1095,12 +1232,11 @@ export function PassengerApp() {
       report,
       ...current.filter((item) => item.report_id !== report.report_id),
     ]);
-    setReportStatus(
-      `Laporan tersimpan ${report.report_id} · Belum diverifikasi. Tidak ada pengiriman ulang.`,
-    );
+    setReportStatus(`Laporan tersimpan. Menunggu pemeriksaan admin.`);
     setReportDescription('');
     setReportFormError('');
     setReportNeedsReconcile(false);
+    void findPersonalAlternatives(report.report_id, journeyId);
     localStorage.removeItem(`${reportPendingKey}.${journeyId}`);
     reportKey.current = null;
   }
@@ -1224,12 +1360,10 @@ export function PassengerApp() {
         report,
         ...current.filter((item) => item.report_id !== report.report_id),
       ]);
-      setReportStatus(
-        `Laporan tersimpan ${report.report_id} · ${passengerReportStatusLabel(
-          report.verification_status,
-        )}. Laporan bukan konfirmasi penutupan layanan dan tetap tersimpan setelah refresh.`,
-      );
+      setReportStatus('Laporan terkirim. Mencari alternatif pribadi…');
+      void findPersonalAlternatives(report.report_id, active.journey_id);
       setReportDescription('');
+      setReportComposerOpen(false);
       setReportNeedsReconcile(false);
       localStorage.removeItem(`${reportPendingKey}.${active.journey_id}`);
       reportKey.current = null;
@@ -1322,6 +1456,43 @@ export function PassengerApp() {
     }
   }
 
+  async function findPersonalAlternatives(reportId: string, journeyId: string) {
+    const requestId = ++personalRequest.current;
+    setPersonalLoading(true);
+    setPersonalError('');
+    setPersonalResult(null);
+    setPersonalPreview(null);
+    try {
+      const result = await passengerApi.personalAlternatives(reportId);
+      if (
+        requestId !== personalRequest.current ||
+        activeRef.current?.journey_id !== journeyId
+      )
+        return;
+      if (result.progress_revision !== activeRef.current?.progress?.revision) {
+        setPersonalError('Tahapan perjalanan berubah. Cari alternatif lagi.');
+        return;
+      }
+      setPersonalResult(result);
+      setPersonalPreview(result.alternatives[0] ?? null);
+      setReportStatus(
+        'Laporan tersimpan. Alternatif ini khusus perjalanan Anda.',
+      );
+    } catch (cause) {
+      if (
+        requestId === personalRequest.current &&
+        activeRef.current?.journey_id === journeyId
+      )
+        setPersonalError(
+          cause instanceof PassengerApiError && cause.status === 409
+            ? 'Titik perjalanan sudah berubah atau bagian ini belum dapat dihindari. Konfirmasikan tahap perjalanan lalu coba lagi, atau pilih kendaraan daring.'
+            : errorMessage(cause),
+        );
+    } finally {
+      if (requestId === personalRequest.current) setPersonalLoading(false);
+    }
+  }
+
   async function refreshPassengerReport(reportId: string) {
     setBusy('report');
     setReportsError('');
@@ -1332,11 +1503,7 @@ export function PassengerApp() {
           item.report_id === report.report_id ? report : item,
         ),
       );
-      setReportStatus(
-        `Laporan ${report.report_id} · ${passengerReportStatusLabel(
-          report.verification_status,
-        )}. Status menunjukkan riwayat pemeriksaan. Lihat informasi gangguan untuk masa berlaku pembatasan.`,
-      );
+      setReportStatus(`Status laporan diperbarui.`);
     } catch (cause) {
       setReportsError(
         `Status laporan tidak dapat dimuat ulang: ${errorMessage(cause)}`,
@@ -1422,9 +1589,9 @@ export function PassengerApp() {
         result.recovery_id,
       );
       setMessage(
-        result.status === 'COMPLETED'
-          ? 'Rute pengganti tersedia. Perjalanan aktif Anda belum berubah.'
-          : recoverySummary(result),
+        result.status === 'COMPLETED' && result.proposed_journey
+          ? 'Rute pengganti siap diperiksa.'
+          : '',
       );
     } catch (cause) {
       if (requestId !== recoveryRequestId.current) return;
@@ -1639,8 +1806,71 @@ export function PassengerApp() {
       ? isOffRoute(navHistory.current, pathPoints(currentLeg))
       : false;
   const offRoute = displayingActive && !navigationPaused && offRouteActive;
+  const activeNavigation = (
+    <>
+      {displayingActive &&
+        !recoveryWorkspace &&
+        navGuidance &&
+        active?.status === 'ACTIVE' && (
+          <NavigationHud
+            guidance={navGuidance}
+            direction={
+              currentWalkNavigation?.evidence === 'OTP_DERIVED_MANEUVER'
+                ? currentWalkNavigation.maneuvers[
+                    scopedWalkProgress?.maneuverIndex ?? 0
+                  ]?.relativeDirection
+                : undefined
+            }
+            maneuverIndex={scopedWalkProgress?.maneuverIndex ?? 0}
+            maneuverTotal={
+              currentWalkNavigation?.evidence === 'OTP_DERIVED_MANEUVER'
+                ? currentWalkNavigation.maneuvers.length
+                : 0
+            }
+            onNextManeuver={() => {
+              if (
+                navigationPaused ||
+                !walkScopeKey ||
+                !currentWalkNavigation ||
+                !scopedWalkProgress
+              )
+                return;
+              const next = {
+                key: walkScopeKey,
+                progress: manuallyAdvanceManeuver(
+                  currentWalkNavigation,
+                  scopedWalkProgress,
+                ),
+              };
+              walkStateRef.current = next;
+              setWalkState(next);
+              lastNavSampleTimestamp.current = null;
+            }}
+            paused={navigationPaused}
+            locationReady={gpsNavigationReady(device.position, device.state)}
+            onPause={() => setNavigationPaused((value) => !value)}
+            onLocate={() => {
+              setFollowDevice(true);
+              if (gpsMapReady(device.position, device.state))
+                setDeviceRecenterRevision((revision) => revision + 1);
+              else device.retry();
+            }}
+            onReport={() => {
+              setWorkspaceView('disruptions');
+              requestAnimationFrame(() =>
+                document
+                  .getElementById('report-heading')
+                  ?.scrollIntoView({ block: 'start' }),
+              );
+            }}
+          />
+        )}
+    </>
+  );
+
   return (
     <main className="passenger-shell">
+      <OperationalBulletins />
       <header className="passenger-header">
         <a
           className="passenger-brand"
@@ -1656,7 +1886,9 @@ export function PassengerApp() {
               unoptimized
             />
           </span>
-          TRANSUM-IN NEXUS
+          <span className="nexus-wordmark">
+            transum-in<span>NEXUS</span>
+          </span>
         </a>
         <nav className="workspace-nav" aria-label="Navigasi penumpang">
           <button
@@ -1735,57 +1967,70 @@ export function PassengerApp() {
           </div>
         </div>
       )}
-      <div className="passenger-layout" data-view={workspaceView}>
+      <div
+        className="passenger-layout"
+        data-view={workspaceView}
+        data-planner-open={plannerExpanded}
+        data-has-results={alternatives.length > 0 || busy === 'search'}
+        data-selecting-point={Boolean(selectionMode)}
+      >
         <section className="passenger-main" aria-labelledby="search-heading">
-          <div className="planner-panel">
+          <div
+            className="planner-panel"
+            data-has-results={alternatives.length > 0 || busy === 'search'}
+          >
             <div className="section-intro">
+              <span className="intro-icon" aria-hidden="true">
+                <NavigationArrowIcon size={28} weight="fill" />
+              </span>
               <h1 id="search-heading" aria-label="Rencanakan perjalanan">
-                Rencanakan Perjalanan
+                Mau ke mana?
               </h1>
-              <p>Temukan rute transportasi umum di Jakarta dan sekitarnya.</p>
-              <details className="service-details">
-                <summary>Status layanan &amp; contoh perjalanan</summary>
-                <p className="endpoint-note" role="status">
-                  {planningHealth
-                    ? `Layanan pencarian: ${
-                        planningHealth.status === 'AVAILABLE'
-                          ? `tersedia (diperiksa ${planningHealth.checkedAt})`
-                          : `belum tersedia sejak ${planningHealth.checkedAt}; perjalanan aktif tetap tersimpan`
-                      }.`
-                    : 'Status layanan pencarian belum diperiksa.'}{' '}
-                  <button
-                    type="button"
-                    className="text-button"
-                    disabled={planningHealthBusy}
-                    onClick={() => void refreshPlanningHealth()}
-                  >
-                    {planningHealthBusy
-                      ? 'Memeriksa…'
-                      : 'Periksa layanan pencarian'}
-                  </button>
-                </p>
+              <button
+                className="planner-toggle"
+                type="button"
+                aria-expanded={plannerExpanded}
+                aria-controls="journey-search-form"
+                onClick={() => {
+                  setPlannerExpanded((value) => !value);
+                  setMapOverviewRevision((value) => value + 1);
+                }}
+              >
+                {plannerExpanded ? (
+                  <CaretUpIcon size={20} aria-hidden="true" />
+                ) : (
+                  <PencilSimpleIcon size={20} aria-hidden="true" />
+                )}
+                {plannerExpanded ? 'Ringkas' : 'Ubah pencarian'}
+              </button>
+            </div>
+            {!plannerExpanded && (
+              <p className="search-route-summary">
+                <MapPinIcon size={19} aria-hidden="true" />
+                <strong>{originPlace?.name || 'Titik awal'}</strong>
+                <ArrowRightIcon size={18} aria-hidden="true" />
+                <strong>{destinationPlace?.name || 'Tujuan'}</strong>
+              </p>
+            )}
+            <p className="replay-banner" role="note">
+              Mode uji · jadwal historis 2 Oktober 2026
+            </p>
+            {planningHealth?.status === 'UNAVAILABLE' && (
+              <p role="status" className="feedback warning">
+                Pencarian rute sedang tidak tersedia.{' '}
                 <button
                   type="button"
                   className="text-button"
-                  disabled={busy !== null || !snapshotId}
-                  onClick={() => void loadScenario()}
+                  disabled={planningHealthBusy}
+                  onClick={() => void refreshPlanningHealth()}
                 >
-                  Muat contoh perjalanan (Gambir → Pejaten, rute 6H)
+                  {planningHealthBusy ? 'Memeriksa…' : 'Periksa lagi'}
                 </button>
-              </details>
-            </div>
-            {DEMO_REPLAY.label && (
-              <p className="replay-banner" role="note">
-                <strong>{DEMO_REPLAY.label}</strong>
-                <span>
-                  Jadwal historis · 2 Oktober 2026 · {DEMO_REPLAY.timezone} ·
-                  bukan posisi atau jadwal kendaraan saat ini
-                </span>
               </p>
             )}
-            <OperatorSchedules />
             <form
               className="search-form"
+              id="journey-search-form"
               onSubmit={(event) => void search(event)}
               onInput={(event) => {
                 if (event.target instanceof HTMLInputElement)
@@ -1833,15 +2078,29 @@ export function PassengerApp() {
                             inputModes[endpoint] === mode ? 'selected' : ''
                           }
                           aria-pressed={inputModes[endpoint] === mode}
-                          onClick={() => chooseEndpointMode(endpoint, mode)}
+                          onClick={() => {
+                            chooseEndpointMode(endpoint, mode);
+                            if (mode === 'pin') setPlannerExpanded(false);
+                          }}
                         >
-                          {mode === 'place'
-                            ? 'Tempat'
-                            : mode === 'pin'
-                              ? 'Titik peta'
-                              : mode === 'current'
-                                ? 'Lokasi saya'
-                                : 'Koordinat'}
+                          {mode === 'place' ? (
+                            <MapPinIcon size={16} aria-hidden="true" />
+                          ) : mode === 'pin' ? (
+                            <MapTrifoldIcon size={16} aria-hidden="true" />
+                          ) : mode === 'current' ? (
+                            <CrosshairIcon size={16} aria-hidden="true" />
+                          ) : (
+                            <HashIcon size={16} aria-hidden="true" />
+                          )}
+                          <span>
+                            {mode === 'place'
+                              ? 'Tempat'
+                              : mode === 'pin'
+                                ? 'Titik peta'
+                                : mode === 'current'
+                                  ? 'Lokasi saya'
+                                  : 'Koordinat'}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -1961,6 +2220,11 @@ export function PassengerApp() {
                   </section>
                 )}
               <details
+                hidden={
+                  !advancedCoordinates &&
+                  inputModes.origin !== 'coordinates' &&
+                  inputModes.destination !== 'coordinates'
+                }
                 className="coordinate-details"
                 open={advancedCoordinates}
                 onToggle={(event) => {
@@ -2017,35 +2281,55 @@ export function PassengerApp() {
                   </div>
                 </div>
               </details>
+              <button
+                type="button"
+                className="journey-settings-toggle"
+                aria-label="Pengaturan perjalanan"
+                aria-expanded={settingsExpanded}
+                aria-controls="journey-settings"
+                onClick={() => setSettingsExpanded((value) => !value)}
+              >
+                <SlidersHorizontalIcon size={20} aria-hidden="true" />
+                <span>
+                  {
+                    {
+                      BALANCED: 'Seimbang',
+                      FASTEST: 'Tercepat',
+                      FEWEST_TRANSFERS: 'Sedikit pindah',
+                      LEAST_WALKING: 'Sedikit jalan',
+                    }[preference]
+                  }
+                </span>
+                <span>
+                  {departure
+                    ? departure.slice(11, 16).replace(':', '.') + ' WIB'
+                    : 'Atur keberangkatan'}
+                </span>
+                <CaretDownIcon size={18} aria-hidden="true" />
+              </button>
               <div className="search-actions">
-                <label>
-                  Urutkan berdasarkan
-                  <select
+                <div
+                  id="journey-settings"
+                  className="journey-settings"
+                  data-open={settingsExpanded}
+                >
+                  <JourneyPreferences
                     value={preference}
-                    onChange={(event) =>
-                      changePreference(event.target.value as JourneyPreference)
-                    }
-                  >
-                    <option value="BALANCED">Seimbang</option>
-                    <option value="FASTEST">Tercepat</option>
-                    <option value="FEWEST_TRANSFERS">
-                      Paling sedikit pindah
-                    </option>
-                    <option value="LEAST_WALKING">
-                      Paling sedikit berjalan
-                    </option>
-                  </select>
-                </label>
-                <label>
-                  Berangkat (WIB)
-                  <input
-                    required
-                    type="datetime-local"
-                    value={departure}
-                    onChange={(event) => setDeparture(event.target.value)}
-                    onInput={(event) => setDeparture(event.currentTarget.value)}
+                    onChange={changePreference}
                   />
-                </label>
+                  <label>
+                    Berangkat (WIB)
+                    <input
+                      required
+                      type="datetime-local"
+                      value={departure}
+                      onChange={(event) => setDeparture(event.target.value)}
+                      onInput={(event) =>
+                        setDeparture(event.currentTarget.value)
+                      }
+                    />
+                  </label>
+                </div>
                 <button
                   className="primary-button"
                   aria-label={
@@ -2064,44 +2348,115 @@ export function PassengerApp() {
                 </button>
               </div>
             </form>
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy !== null || !snapshotId}
+              onClick={() => void loadScenario()}
+            >
+              Muat contoh perjalanan
+            </button>
             {error && (
               <div className="feedback error" role="alert">
                 {error}
               </div>
             )}
-            {message && (
-              <div className="feedback" role="status">
-                {message}
-              </div>
-            )}
-            {rankingMessage && (
-              <p className="ranking-note" role="status">
-                {rankingMessage}
-              </p>
-            )}
-            {active && (
-              <p className="fine-print">
-                Pengurutan berlaku untuk pencarian baru. Perjalanan aktif Anda
-                tetap tersimpan.
-              </p>
-            )}
+            {message &&
+              (plannerExpanded || !active || workspaceView !== 'plan') && (
+                <div className="feedback" role="status">
+                  {message}
+                </div>
+              )}
           </div>
           <section
             className="alternatives"
+            data-routes-open={routesExpanded}
+            data-hybrid-open={preference === 'FASTEST' && hybridExpanded}
             aria-labelledby="alternatives-heading"
             aria-busy={busy === 'search'}
           >
-            <div className="section-line">
-              <h2 id="alternatives-heading" aria-label="Pilihan perjalanan">
-                {alternatives.length
-                  ? `${alternatives.length} pilihan perjalanan`
-                  : 'Hasil Perjalanan'}
-              </h2>
-              <span>
-                {alternatives.length > 0
-                  ? `${alternatives.length} ditemukan`
-                  : ''}
-              </span>
+            <div className="section-line route-deck-header">
+              <div className="route-deck-heading">
+                <h2 id="alternatives-heading" aria-label="Pilihan perjalanan">
+                  {hybridExpanded
+                    ? 'Kombinasi perjalanan'
+                    : alternatives.length
+                      ? `${alternatives.length} pilihan perjalanan`
+                      : 'Hasil Perjalanan'}
+                </h2>
+                {selected && !routesExpanded && (
+                  <p className="selected-route-summary" role="status">
+                    Dipilih · {formatDuration(selected.duration_seconds)} ·{' '}
+                    {transferLabel(selected.transfer_count)}
+                  </p>
+                )}
+              </div>
+              {preference === 'FASTEST' && alternatives.length > 0 && (
+                <button
+                  type="button"
+                  className="hybrid-deck-trigger"
+                  aria-expanded={hybridExpanded}
+                  aria-controls="planner-hybrid-options"
+                  onClick={() => {
+                    setHybridExpanded((value) => !value);
+                    setRoutesExpanded(true);
+                    setPlannerExpanded(false);
+                  }}
+                >
+                  <BusIcon size={18} aria-hidden="true" />
+                  <span>Transum + ojol</span>
+                  <ArrowRightIcon size={17} aria-hidden="true" />
+                </button>
+              )}
+              {alternatives.length > 0 && (
+                <button
+                  type="button"
+                  className="route-deck-toggle"
+                  aria-expanded={routesExpanded}
+                  aria-label={
+                    routesExpanded
+                      ? 'Ringkas pilihan rute'
+                      : 'Tampilkan pilihan rute'
+                  }
+                  onClick={() => {
+                    setRoutesExpanded((value) => !value);
+                    setMapOverviewRevision((value) => value + 1);
+                  }}
+                >
+                  {routesExpanded ? (
+                    <CaretDownIcon size={22} aria-hidden="true" />
+                  ) : (
+                    <CaretUpIcon size={22} aria-hidden="true" />
+                  )}
+                </button>
+              )}
+              {selected && !displayingActive && (
+                <div className="plan-start-action">
+                  <button
+                    type="button"
+                    className="primary-button full"
+                    disabled={busy !== null}
+                    onClick={() => void activate()}
+                  >
+                    {busy === 'activate' ? (
+                      'Memulai…'
+                    ) : (
+                      <>
+                        Mulai Perjalanan{' '}
+                        <ArrowRightIcon size={21} aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+              {!plannerExpanded && lastPlan.current && (
+                <div className="results-preferences">
+                  <JourneyPreferences
+                    value={preference}
+                    onChange={changePreference}
+                  />
+                </div>
+              )}
             </div>
             {busy === 'search' && (
               <div
@@ -2120,7 +2475,7 @@ export function PassengerApp() {
               </p>
             )}
             {alternatives.length > 1 && (
-              <p className="fine-print">
+              <p className="fine-print ranking-explanation">
                 {preference === 'FASTEST'
                   ? 'Diurutkan dari waktu tempuh tersingkat.'
                   : preference === 'LEAST_WALKING'
@@ -2140,16 +2495,34 @@ export function PassengerApp() {
                 onFocus={() => setSelected(journey)}
                 aria-pressed={selected?.journey_id === journey.journey_id}
               >
-                <span className="route-card-badge">
-                  {index === 0 ? 'Direkomendasikan' : `Pilihan ${index + 1}`}
+                <span className="alternative-primary">
+                  {' '}
+                  <strong className="route-card-duration">
+                    {formatDuration(journey.duration_seconds)}
+                  </strong>
+                  <span className="route-card-badge">
+                    {selected?.journey_id === journey.journey_id && (
+                      <CheckCircleIcon
+                        size={16}
+                        weight="fill"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {index === 0 ? 'Direkomendasikan' : `Pilihan ${index + 1}`}
+                  </span>
                 </span>
-                <strong className="route-card-duration">
-                  {formatDuration(journey.duration_seconds)}
-                </strong>
-                <span className="alternative-time">
-                  {formatClock(journey.start_at)} <span>→</span>{' '}
-                  {formatClock(journey.end_at)}
-                </span>
+                <span className="alternative-secondary">
+                  {' '}
+                  <span className="alternative-time">
+                    {formatClock(journey.start_at)} <span>→</span>{' '}
+                    {formatClock(journey.end_at)}
+                  </span>
+                  <span className="alternative-meta">
+                    {transferLabel(journey.transfer_count)} ·{' '}
+                    {formatDistance(journey.walking_distance_meters)} berjalan
+                  </span>
+                </span>{' '}
+                <JourneyBreakdown journey={journey} />
                 <span className="alternative-route">
                   {journey.segments.map((leg, legIndex) => (
                     <span
@@ -2168,32 +2541,35 @@ export function PassengerApp() {
                     </span>
                   ))}
                 </span>
-                <span className="alternative-meta">
-                  {transferLabel(journey.transfer_count)} ·{' '}
-                  {formatDistance(journey.walking_distance_meters)} berjalan
-                </span>
                 <span className="alternative-index">
                   {alternatives.length > 1 &&
                     easiestIds.includes(journey.journey_id) && (
-                      <strong>Paling praktis · </strong>
+                      <strong>Sedikit pindah dan berjalan · </strong>
                     )}
                   Pilihan {index + 1}
                 </span>
               </button>
             ))}
+            {preference === 'FASTEST' && alternatives.length > 0 && (
+              <HybridOptions
+                journeys={alternatives}
+                starting={busy === 'activate'}
+                departureAt={
+                  lastPlan.current
+                    ? toJakartaIso(lastPlan.current.departure)
+                    : undefined
+                }
+                panelId="planner-hybrid-options"
+                open={hybridExpanded}
+                onOpenChange={setHybridExpanded}
+                destinationPlace={destinationPlace}
+                device={device}
+                onStartPrefix={(prefix, pickup, destination) =>
+                  void startHybridPrefix(prefix, pickup, destination)
+                }
+              />
+            )}
           </section>
-          {selected && !displayingActive && (
-            <div className="plan-start-action">
-              <button
-                type="button"
-                className="primary-button full"
-                disabled={busy !== null}
-                onClick={() => void activate()}
-              >
-                {busy === 'activate' ? 'Memulai…' : 'Mulai Perjalanan'}
-              </button>
-            </div>
-          )}
         </section>
         <aside
           className="journey-detail"
@@ -2236,29 +2612,7 @@ export function PassengerApp() {
                   {transferLabel(displayed.transfer_count)}
                 </span>
               </div>
-              {displayingActive && navGuidance && (
-                <section
-                  className="next-step-preview"
-                  aria-label="Langkah berikutnya"
-                >
-                  <span>Langkah berikutnya</span>
-                  <strong className="mode-symbol">
-                    {currentLeg && <ModeIcon mode={currentLeg.mode} />}
-                    {modeNavLabel(navMode)}
-                  </strong>
-                  <p>{navGuidance.destination}</p>
-                  <details>
-                    <summary>Ketepatan lokasi</summary>
-                    <p>{navGuidance.detail}</p>
-                  </details>
-                  {currentLeg && navMode !== 'WAIT_FOR_TRANSIT' && (
-                    <p>
-                      ±{formatDistance(currentLeg.distance_meters)} ·{' '}
-                      {formatDuration(currentLeg.duration_seconds)}
-                    </p>
-                  )}
-                </section>
-              )}
+              {workspaceView !== 'map' && activeNavigation}
               <details
                 className="journey-steps"
                 open={!displayingActive || detailExpanded}
@@ -2311,26 +2665,21 @@ export function PassengerApp() {
                 <p className="fine-print">Informasi tarif belum tersedia.</p>
               )}
 
-              <details className="evidence-details">
-                <summary>Rincian jadwal dan sumber data</summary>
-                <p>
-                  Mesin rute: {displayed.routing_context.provider}{' '}
-                  {displayed.routing_context.provider_version}. Versi jaringan:{' '}
-                  {displayed.routing_context.network_snapshot_id}. Tanggal
-                  jadwal: {displayed.routing_context.common_service_date} (
-                  {displayed.routing_context.timezone}). Keberangkatan yang
-                  dihitung dari frekuensi layanan dapat berubah.
-                </p>
-              </details>
               {displayingActive && active && (
                 <div
                   className="progress-actions"
                   data-completed={journeyFinished}
                 >
-                  <p>
-                    {completed} dari {active.segments.length} tahap selesai.
-                    Konfirmasikan saat sampai, naik, atau turun.
-                  </p>
+                  <div className="journey-progress-status">
+                    <p>
+                      {completed} dari {active.segments.length} tahap selesai
+                    </p>
+                    <progress
+                      aria-label="Kemajuan perjalanan"
+                      value={completed}
+                      max={active.segments.length}
+                    />
+                  </div>
                   <div
                     className={`navigation-card${navigationPaused ? ' paused' : ''}${offRoute ? ' off-route' : ''}`}
                     role="region"
@@ -2355,118 +2704,20 @@ export function PassengerApp() {
                     }
                   >
                     <strong className="navigation-title">
-                      {navGuidance ? navGuidance.title : modeNavLabel(navMode)}
+                      {modeNavLabel(navMode)}
                     </strong>
-                    {navGuidance && (
-                      <details>
-                        <summary>Informasi navigasi</summary>
-                        <p className="fine-print">{navGuidance.detail}</p>
-                        <p>
-                          Petunjuk dari data rute. Perhatikan rambu dan kondisi
-                          jalan.
-                        </p>
-                      </details>
-                    )}
-                    {navGuidance?.provenance === 'SCHEMATIC_GEOMETRY' && (
-                      <p className="fine-print">
-                        Petunjuk belok belum tersedia untuk bagian ini.
-                      </p>
-                    )}
-                    {!navGuidance && (
-                      <p className="fine-print">
-                        Navigasi belum tersedia. Gunakan penandaan manual di
-                        bawah.
-                      </p>
-                    )}
-                    {currentWalkNavigation?.evidence ===
-                      'OTP_DERIVED_MANEUVER' && (
-                      <p className="fine-print" data-testid="walk-progress">
-                        Langkah {(scopedWalkProgress?.maneuverIndex ?? 0) + 1}{' '}
-                        dari {currentWalkNavigation.maneuvers.length}
-                        {navGuidance?.nextInstruction &&
-                        navGuidance.nextDistanceMeters !== null &&
-                        Number.isFinite(navGuidance.nextDistanceMeters)
-                          ? ` · berikutnya ±${Math.round(navGuidance.nextDistanceMeters)} m: ${navGuidance.nextInstruction}`
-                          : ''}
-                        {navGuidance?.remainingMeters !== undefined &&
-                        navGuidance.remainingMeters !== null &&
-                        Number.isFinite(navGuidance.remainingMeters)
-                          ? ` · sisa tahap ±${Math.round(navGuidance.remainingMeters)} m`
-                          : ''}
-                        {scopedWalkProgress?.status === 'ACQUIRING'
-                          ? ' · GPS: memperoleh sinyal'
-                          : scopedWalkProgress?.status === 'UNCERTAIN'
-                            ? ' · GPS: tidak pasti'
-                            : scopedWalkProgress?.status === 'PAUSED'
-                              ? ' · GPS: dijeda'
-                              : ''}
-                      </p>
-                    )}
-                    {currentWalkNavigation?.evidence ===
-                      'SCHEMATIC_GEOMETRY' && (
-                      <p className="fine-print" data-testid="walk-schematic">
-                        {currentWalkNavigation.reason ??
-                          'Langkah belok tidak tersedia.'}
-                        {navGuidance?.remainingMeters !== undefined &&
-                        navGuidance.remainingMeters !== null &&
-                        Number.isFinite(navGuidance.remainingMeters)
-                          ? ` Sisa tahap ±${Math.round(navGuidance.remainingMeters)} m.`
-                          : ''}
-                      </p>
-                    )}
+                    {navGuidance && <p>{navGuidance.destination}</p>}
                     {offRoute && (
-                      <p
-                        className="feedback warning"
-                        role="alert"
-                        data-provenance="SCHEMATIC_GEOMETRY"
-                      >
-                        Di luar jalur rute — pertimbangkan merencanakan ulang
-                        atau kembali ke jalur rute yang direncanakan.
+                      <p className="feedback warning" role="alert">
+                        Anda di luar jalur rute.
                       </p>
                     )}
-                    <p className="fine-print">
-                      Tujuan: {navGuidance?.destination ?? 'belum tersedia'} ·
-                      Status navigasi: {modeNavLabel(navMode)}{' '}
-                      {navigationPaused ? '· dijeda' : ''}
-                    </p>
-                    <div className="text-button-row">
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => setNavigationPaused((value) => !value)}
-                      >
-                        {navigationPaused
-                          ? 'Lanjutkan navigasi'
-                          : 'Jeda navigasi'}
-                      </button>
-                      {currentWalkNavigation?.evidence ===
-                        'OTP_DERIVED_MANEUVER' && (
-                        <button
-                          type="button"
-                          className="text-button"
-                          onClick={() => {
-                            const prepared = walkNavigation.current;
-                            if (!prepared || walkScopeKey !== walkState.key)
-                              return;
-                            const next = {
-                              key: walkScopeKey,
-                              progress: manuallyAdvanceManeuver(
-                                prepared,
-                                walkState.progress,
-                              ),
-                            };
-                            walkStateRef.current = next;
-                            setWalkState(next);
-                          }}
-                        >
-                          Manuver berikutnya
-                        </button>
-                      )}
-                    </div>
                   </div>
                   {journeyFinished ? (
                     <p className="feedback" role="status">
-                      Selesaikan Perjalanan — perjalanan ini sudah selesai.
+                      {hybridHandoff?.journeyId === active?.journey_id
+                        ? 'Bagian angkutan umum selesai. Pilih kendaraan daring untuk melanjutkan.'
+                        : 'Selesaikan Perjalanan — perjalanan ini sudah selesai.'}
                     </p>
                   ) : (
                     <>
@@ -2700,14 +2951,208 @@ export function PassengerApp() {
                 )}
             </>
           )}
+          {hybridHandoff &&
+            hybridHandoff.journeyId === active?.journey_id &&
+            workspaceView === 'active' && (
+              <section
+                className="hybrid-handoff"
+                aria-label="Lanjutan kendaraan daring"
+              >
+                <h2>
+                  {active?.status === 'COMPLETED'
+                    ? 'Lanjutkan dengan kendaraan daring'
+                    : 'Lanjutan setelah angkutan umum'}
+                </h2>
+                <p>
+                  {hybridHandoff.pickup.name} →{' '}
+                  {hybridHandoff.destination.name === 'Tujuan'
+                    ? 'titik tujuan di peta'
+                    : hybridHandoff.destination.name}
+                </p>
+                <ExternalHandoff
+                  destination={hybridHandoff.destination}
+                  pickupOverride={hybridHandoff.pickup}
+                  device={device}
+                  expanded={active?.status === 'COMPLETED'}
+                />
+              </section>
+            )}
           {recoveryWorkspace &&
             active?.status === 'ACTIVE' &&
+            !(
+              personalResult?.original_journey_id === active.journey_id &&
+              personalResult.status === 'NO_TRANSIT'
+            ) &&
             active.segments.at(-1)?.to && (
               <ExternalHandoff
                 key={`${active.journey_id}:${active.accepted_recovery_id ?? 'original'}`}
-                destination={active.segments.at(-1)!.to}
+                destination={
+                  hybridHandoff?.journeyId === active.journey_id
+                    ? hybridHandoff.destination
+                    : labelledDestination(
+                        active.segments.at(-1)!.to,
+                        destinationPlace,
+                      )
+                }
+                expanded={Boolean(personalError)}
                 device={device}
               />
+            )}
+          {recoveryWorkspace &&
+            active?.status === 'ACTIVE' &&
+            (personalLoading ||
+              personalError ||
+              personalResult?.original_journey_id === active.journey_id) && (
+              <section
+                className="operational-section personal-alternatives"
+                aria-label="Alternatif pribadi"
+                aria-live="polite"
+              >
+                <h2>Alternatif untuk Anda</h2>
+                {personalLoading && (
+                  <p role="status">
+                    Mencari rute tanpa layanan yang Anda laporkan…
+                  </p>
+                )}
+                {personalError && (
+                  <p role="alert">Laporan tetap tersimpan. {personalError}</p>
+                )}
+                {personalResult?.original_journey_id === active.journey_id &&
+                  personalResult.progress_revision ===
+                    active.progress?.revision && (
+                    <>
+                      {personalResult.status === 'CONFIRM_ALIGHTING' ? (
+                        <p>
+                          Anda tercatat masih di kendaraan. Konfirmasikan turun
+                          di halte pada perjalanan aktif, lalu cari alternatif
+                          dari titik tersebut.
+                        </p>
+                      ) : (
+                        <p>
+                          Dari {personalResult.anchor.name} · pilihan pribadi,
+                          bukan penutupan layanan.
+                        </p>
+                      )}
+                      {personalResult.status === 'NO_TRANSIT' && (
+                        <>
+                          <p>
+                            Rute angkutan umum pengganti belum ditemukan. Pilih
+                            kendaraan daring untuk melanjutkan.
+                          </p>
+                          <ExternalHandoff
+                            destination={
+                              hybridHandoff?.journeyId === active.journey_id
+                                ? hybridHandoff.destination
+                                : labelledDestination(
+                                    personalResult.destination,
+                                    destinationPlace,
+                                  )
+                            }
+                            device={device}
+                            expanded
+                          />
+                        </>
+                      )}
+                      {personalResult.alternatives.map((option) => (
+                        <article
+                          className="personal-option"
+                          key={option.journey_id}
+                        >
+                          <strong>
+                            {formatDuration(option.duration_seconds)} ·{' '}
+                            {transferLabel(option.transfer_count)}
+                          </strong>
+                          <p>
+                            {option.segments
+                              .filter((leg) => leg.mode !== 'WALK')
+                              .map(
+                                (leg) =>
+                                  passengerRouteName(leg) || modeName(leg.mode),
+                              )
+                              .join(' → ')}
+                          </p>
+                          <details>
+                            <summary>Urutan perjalanan</summary>
+                            <ol>
+                              {option.segments.map((leg) => (
+                                <li key={leg.sequence}>
+                                  {modeName(leg.mode)} {passengerRouteName(leg)}{' '}
+                                  · {leg.from.name} → {leg.to.name}
+                                </li>
+                              ))}
+                            </ol>
+                          </details>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => setPersonalPreview(option)}
+                          >
+                            Lihat alternatif di peta
+                          </button>
+                          <button
+                            type="button"
+                            className="primary-button full"
+                            disabled={busy !== null}
+                            onClick={() => {
+                              if (
+                                activeRef.current?.journey_id ===
+                                  personalResult.original_journey_id &&
+                                activeRef.current?.progress?.revision ===
+                                  personalResult.progress_revision
+                              )
+                                void activate(option, true);
+                            }}
+                          >
+                            Mulai perjalanan lanjutan
+                          </button>
+                        </article>
+                      ))}
+                      {personalResult.alternatives.length > 0 && (
+                        <p className="fine-print">
+                          Memulai perjalanan lanjutan baru. Riwayat tahapan
+                          sebelumnya tidak diubah.
+                        </p>
+                      )}
+                      {preference === 'FASTEST' &&
+                        hybridHandoff?.journeyId !== active.journey_id && (
+                          <HybridOptions
+                            journeys={personalResult.alternatives}
+                            starting={busy === 'activate'}
+                            destinationPlace={destinationPlace}
+                            reportId={personalResult.report_id}
+                            onStartPrefix={(prefix, pickup, destination) => {
+                              if (
+                                activeRef.current?.journey_id ===
+                                  personalResult.original_journey_id &&
+                                activeRef.current?.progress?.revision ===
+                                  personalResult.progress_revision
+                              )
+                                void startHybridPrefix(
+                                  prefix,
+                                  pickup,
+                                  destination,
+                                );
+                            }}
+                            device={device}
+                          />
+                        )}
+                    </>
+                  )}
+                {reports[0] && !personalLoading && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() =>
+                      void findPersonalAlternatives(
+                        reports[0]!.report_id,
+                        active.journey_id,
+                      )
+                    }
+                  >
+                    Cari alternatif pribadi lagi
+                  </button>
+                )}
+              </section>
             )}
           {active?.status === 'ACTIVE' && (
             <section
@@ -2715,182 +3160,180 @@ export function PassengerApp() {
               aria-labelledby="report-heading"
               hidden={!recoveryWorkspace}
             >
-              <div className="section-line">
-                <h2 id="report-heading">Laporkan kondisi</h2>
-                <span>{reports.length} tersimpan</span>
-              </div>
-              <p className="fine-print">
-                Laporan diperiksa admin sebelum membatasi layanan.
-              </p>
-              {reportTargets.length === 0 ? (
-                <p className="empty-state">
-                  Tidak ada target sisa perjalanan yang dapat dilaporkan.
-                  Selesaikan atau mulai perjalanan baru untuk melaporkan
-                  kondisi.
-                </p>
-              ) : (
-                <form
-                  onSubmit={(event) => void submitPassengerReport(event)}
-                  noValidate
-                  aria-describedby="report-help"
+              <details
+                className="report-composer report-workspace"
+                open={reportComposerOpen}
+              >
+                <summary
+                  className="section-line"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    setReportComposerOpen((value) => !value);
+                  }}
                 >
-                  <p id="report-help" className="fine-print">
-                    Pilih bagian yang bermasalah.
+                  <h2 id="report-heading">Laporkan kondisi</h2>
+                  <span>{reports.length} tersimpan</span>
+                </summary>
+
+                {reportTargets.length === 0 ? (
+                  <p className="empty-state">
+                    Tidak ada target sisa perjalanan yang dapat dilaporkan.
+                    Selesaikan atau mulai perjalanan baru untuk melaporkan
+                    kondisi.
                   </p>
-                  <label htmlFor="report-target">
-                    Lokasi atau layanan pada sisa perjalanan
-                    <select
-                      id="report-target"
-                      required
-                      value={reportTargetValid ? reportTargetKey : ''}
-                      onChange={(event) => {
-                        if (event.target.value !== reportTargetKey)
-                          resetReportAttempt();
-                        setReportTargetKey(event.target.value);
-                        setError('');
-                      }}
-                      aria-invalid={reportTargetKey ? 'false' : undefined}
-                      aria-describedby="report-target-help"
+                ) : (
+                  <form
+                    onSubmit={(event) => void submitPassengerReport(event)}
+                    noValidate
+                    className="passenger-report-form"
+                  >
+                    <label htmlFor="report-target">
+                      Bagian perjalanan yang terganggu
+                      <select
+                        id="report-target"
+                        required
+                        value={reportTargetValid ? reportTargetKey : ''}
+                        onChange={(event) => {
+                          if (event.target.value !== reportTargetKey)
+                            resetReportAttempt();
+                          setReportTargetKey(event.target.value);
+                          setError('');
+                        }}
+                        aria-invalid={reportTargetKey ? 'false' : undefined}
+                      >
+                        <option value="">Pilih bagian perjalanan</option>
+                        {reportTargets
+                          .filter(
+                            (item) =>
+                              showAllReportTargets ||
+                              !item.label.includes(' · kode ') ||
+                              item.key === reportTargetKey,
+                          )
+                          .map((item) => (
+                            <option key={item.key} value={item.key}>
+                              {item.label}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setShowAllReportTargets((value) => !value)}
                     >
-                      <option value="">Pilih bagian perjalanan</option>
-                      {reportTargets
-                        .filter(
-                          (item) =>
-                            showAllReportTargets ||
-                            !item.label.includes(' · kode ') ||
-                            item.key === reportTargetKey,
-                        )
-                        .map((item) => (
-                          <option key={item.key} value={item.key}>
-                            {item.label}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => setShowAllReportTargets((value) => !value)}
-                  >
-                    {showAllReportTargets
-                      ? 'Ringkas daftar lokasi'
-                      : 'Tampilkan semua pemberhentian'}
-                  </button>
-                  <p id="report-target-help" className="fine-print">
-                    Hanya bagian perjalanan yang belum selesai dapat dipilih.
-                  </p>
-                  <label htmlFor="report-category">
-                    Kategori laporan
-                    <select
-                      id="report-category"
-                      value={reportCategory}
-                      onChange={(event) => {
-                        if (event.target.value !== reportCategory)
-                          resetReportAttempt();
-                        setReportCategory(event.target.value);
-                      }}
-                    >
-                      <option value="CLEANLINESS">Kebersihan</option>
-                      <option value="CROWDING">Kepadatan</option>
-                      <option value="ACCESSIBILITY">Aksesibilitas</option>
-                      <option value="SAFETY">Keselamatan</option>
-                      <option value="SERVICE">
-                        Layanan (banjir atau tidak beroperasi)
-                      </option>
-                      <option value="OTHER">Lainnya</option>
-                    </select>
-                  </label>
-                  <label htmlFor="report-observed-at">
-                    Waktu kejadian (WIB)
-                    <input
-                      id="report-observed-at"
-                      type="datetime-local"
-                      required
-                      value={reportObservedAt}
-                      onChange={(event) => {
-                        if (event.target.value !== reportObservedAt)
-                          resetReportAttempt();
-                        setReportObservedAt(event.target.value);
-                      }}
-                    />
-                  </label>
-                  <label htmlFor="report-description">
-                    Keterangan
-                    <textarea
-                      id="report-description"
-                      required
-                      maxLength={2000}
-                      rows={4}
-                      value={reportDescription}
-                      onChange={(event) => {
-                        const next = event.target.value;
-                        if (next !== reportDescription) resetReportAttempt();
-                        setReportDescription(next);
-                      }}
-                      aria-describedby="report-description-help"
-                      aria-invalid={
-                        reportDescription.trim().length === 0 ||
-                        reportDescription.length > 2000
-                          ? undefined
-                          : 'false'
-                      }
-                      placeholder="Jelaskan kondisi yang Anda amati pada layanan atau lokasi terpilih"
-                    />
-                  </label>
-                  <p id="report-description-help" className="fine-print">
-                    {reportDescription.length}/2000 karakter
-                  </p>
-                  <button
-                    className="primary-button full"
-                    type="submit"
-                    disabled={
-                      busy !== null ||
-                      reportNeedsReconcile ||
-                      !reportTargetValid ||
-                      !reportDescription.trim()
-                    }
-                  >
-                    {busy === 'report' ? 'Mengirim…' : 'Kirim laporan'}
-                  </button>
-                </form>
-              )}
-              {reportNeedsReconcile && (
-                <>
-                  <button
-                    className="text-button"
-                    type="button"
-                    onClick={() => void reconcileUnknownReport()}
-                    disabled={reportsLoading}
-                  >
-                    Periksa status laporan
-                  </button>
-                  <button
-                    className="text-button"
-                    type="button"
-                    onClick={() => void replayPendingReport()}
-                    disabled={reportsLoading || !reportReplayAvailable}
-                  >
-                    Kirim ulang identitas yang sama
-                  </button>
-                  {!reportReplayAvailable && (
-                    <p role="status" className="fine-print">
-                      Isi laporan asli tidak tersedia untuk replay aman. Hanya
-                      periksa status; identitas laporan tertunda tetap disimpan.
-                      Jangan membuat laporan baru sampai hasilnya diketahui.
+                      {showAllReportTargets
+                        ? 'Ringkas daftar lokasi'
+                        : 'Tampilkan semua pemberhentian'}
+                    </button>
+                    <label htmlFor="report-category">
+                      Kategori laporan
+                      <select
+                        id="report-category"
+                        value={reportCategory}
+                        onChange={(event) => {
+                          if (event.target.value !== reportCategory)
+                            resetReportAttempt();
+                          setReportCategory(event.target.value);
+                        }}
+                      >
+                        <option value="CLEANLINESS">Kebersihan</option>
+                        <option value="CROWDING">Kepadatan</option>
+                        <option value="ACCESSIBILITY">Aksesibilitas</option>
+                        <option value="SAFETY">Keselamatan</option>
+                        <option value="SERVICE">
+                          Layanan (banjir atau tidak beroperasi)
+                        </option>
+                        <option value="OTHER">Lainnya</option>
+                      </select>
+                    </label>
+                    <label htmlFor="report-observed-at">
+                      Waktu kejadian (WIB)
+                      <input
+                        id="report-observed-at"
+                        type="datetime-local"
+                        required
+                        value={reportObservedAt}
+                        onChange={(event) => {
+                          if (event.target.value !== reportObservedAt)
+                            resetReportAttempt();
+                          setReportObservedAt(event.target.value);
+                        }}
+                      />
+                    </label>
+                    <label htmlFor="report-description">
+                      Keterangan
+                      <textarea
+                        id="report-description"
+                        required
+                        maxLength={2000}
+                        rows={3}
+                        value={reportDescription}
+                        onChange={(event) => {
+                          const next = event.target.value;
+                          if (next !== reportDescription) resetReportAttempt();
+                          setReportDescription(next);
+                        }}
+                        aria-describedby="report-description-help"
+                        aria-invalid={
+                          reportDescription.trim().length === 0 ||
+                          reportDescription.length > 2000
+                            ? undefined
+                            : 'false'
+                        }
+                        placeholder="Contoh: bus tidak berhenti karena jalan tergenang"
+                      />
+                    </label>
+                    <p id="report-description-help" className="fine-print">
+                      {reportDescription.length}/2000 karakter
                     </p>
-                  )}
-                </>
-              )}
-              {reportFormError && (
-                <p role="alert" className="feedback error">
-                  {reportFormError}
-                </p>
-              )}
-              {reportStatus && (
-                <p role="status" aria-live="polite" className="feedback">
-                  {reportStatus}
-                </p>
-              )}
+                    <button
+                      className="primary-button full"
+                      type="submit"
+                      disabled={
+                        busy !== null ||
+                        reportNeedsReconcile ||
+                        !reportTargetValid ||
+                        !reportDescription.trim()
+                      }
+                    >
+                      {busy === 'report' ? 'Mengirim…' : 'Kirim laporan'}
+                    </button>
+                  </form>
+                )}
+                {reportNeedsReconcile && (
+                  <>
+                    <button
+                      className="text-button"
+                      type="button"
+                      onClick={() => void reconcileUnknownReport()}
+                      disabled={reportsLoading}
+                    >
+                      Periksa status laporan
+                    </button>
+                    <button
+                      className="text-button"
+                      type="button"
+                      onClick={() => void replayPendingReport()}
+                      disabled={reportsLoading || !reportReplayAvailable}
+                    >
+                      Kirim ulang identitas yang sama
+                    </button>
+                    {!reportReplayAvailable && (
+                      <p role="status" className="fine-print">
+                        Isi laporan asli tidak tersedia untuk replay aman. Hanya
+                        periksa status; identitas laporan tertunda tetap
+                        disimpan. Jangan membuat laporan baru sampai hasilnya
+                        diketahui.
+                      </p>
+                    )}
+                  </>
+                )}
+                {reportFormError && (
+                  <p role="alert" className="feedback error">
+                    {reportFormError}
+                  </p>
+                )}
+              </details>
               <details className="report-history">
                 <summary>Laporan saya ({reports.length})</summary>
                 <div
@@ -2929,10 +3372,13 @@ export function PassengerApp() {
                     >
                       <div className="alert-topline">
                         <strong>
-                          {passengerReportCategoryLabel(report.category)} ·{' '}
-                          {passengerReportStatusLabel(
-                            report.verification_status,
-                          )}
+                          {report.verification_status === 'REPORTED_UNVERIFIED'
+                            ? 'Menunggu pemeriksaan'
+                            : report.verification_status === 'ADMIN_RESTRICTED'
+                              ? 'Sudah diperiksa admin'
+                              : passengerReportStatusLabel(
+                                  report.verification_status,
+                                )}
                         </strong>
                         <span
                           className={
@@ -2953,28 +3399,44 @@ export function PassengerApp() {
                       </div>
                       <p>{report.description}</p>
                       <details>
-                        <summary>Waktu dan identitas laporan</summary>
+                        <summary>Detail laporan</summary>
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={personalLoading}
+                          onClick={() =>
+                            active &&
+                            void findPersonalAlternatives(
+                              report.report_id,
+                              active.journey_id,
+                            )
+                          }
+                        >
+                          Cari alternatif pribadi
+                        </button>
+                        <p>
+                          {passengerReportCategoryLabel(report.category)} ·{' '}
+                          {passengerReportStatusLabel(
+                            report.verification_status,
+                          )}
+                        </p>
                         <small>
-                          Target: {report.mobility_entity_id} ·{' '}
-                          {report.entity_type} · diamati{' '}
-                          {formatClock(report.observed_at)} · diterima{' '}
+                          ID: {report.report_id} · Target:{' '}
+                          {report.mobility_entity_id} · {report.entity_type} ·
+                          diamati {formatClock(report.observed_at)} · diterima{' '}
                           {formatClock(report.received_at)}
                         </small>
+                        <button
+                          className="text-button"
+                          type="button"
+                          disabled={busy === 'report'}
+                          onClick={() =>
+                            void refreshPassengerReport(report.report_id)
+                          }
+                        >
+                          Muat ulang status
+                        </button>
                       </details>
-                      <small className="fine-print">
-                        Status ini bukan informasi kondisi langsung; periksa
-                        masa berlaku pada informasi gangguan.
-                      </small>
-                      <button
-                        className="text-button"
-                        type="button"
-                        disabled={busy === 'report'}
-                        onClick={() =>
-                          void refreshPassengerReport(report.report_id)
-                        }
-                      >
-                        Muat ulang status
-                      </button>
                     </article>
                   ))}
                 </div>
@@ -2989,6 +3451,11 @@ export function PassengerApp() {
                   Muat ulang daftar laporan
                 </button>
               </details>
+              {reportStatus && (
+                <p role="status" aria-live="polite" className="feedback">
+                  {reportStatus}
+                </p>
+              )}
             </section>
           )}
           {active && (
@@ -3001,7 +3468,7 @@ export function PassengerApp() {
                 <h2 id="alert-heading">Informasi gangguan</h2>
                 <span>{currentAlerts.length} berlaku</span>
               </div>
-              <p className="fine-print">
+              <p className="fine-print" hidden={streamStatus === 'CONNECTED'}>
                 {streamStatus === 'CONNECTED'
                   ? 'Pembaruan gangguan perjalanan tersambung.'
                   : streamStatus === 'RECONNECTING'
@@ -3045,20 +3512,37 @@ export function PassengerApp() {
                       {evidenceLabel(alert.evidence_type)}
                     </span>
                   </div>
-                  <p>Rute Anda terdampak. Cari pengganti untuk melanjutkan.</p>
-                  <small>
-                    Tahap{' '}
-                    {alert.affected_segment_sequences
-                      .map((sequence) => sequence + 1)
-                      .join(', ')}{' '}
-                    terdampak · diamati{' '}
-                    {alert.observed_at
-                      ? formatClock(alert.observed_at)
-                      : 'waktu belum diketahui'}{' '}
-                    · {freshnessLabel(alert.freshness_status)}
-                  </small>
+                  <p className="affected-route-name">
+                    {active.segments
+                      .filter((segment) =>
+                        alert.affected_segment_sequences.includes(
+                          segment.sequence,
+                        ),
+                      )
+                      .map(
+                        (segment) =>
+                          `${passengerRouteName(segment) || modeName(segment.mode)} · ${segment.from.name} → ${segment.to.name}`,
+                      )
+                      .join('; ')}
+                  </p>
+                  <p className="restriction-validity">
+                    {alert.expires_at
+                      ? `Berlaku sampai ${formatClock(alert.expires_at)} WIB`
+                      : 'Masa berlaku belum tersedia'}{' '}
+                  </p>
                   <details className="evidence-details">
                     <summary>Sumber dan bukti</summary>
+                    <small>
+                      Tahap{' '}
+                      {alert.affected_segment_sequences
+                        .map((sequence) => sequence + 1)
+                        .join(', ')}{' '}
+                      terdampak · diamati{' '}
+                      {alert.observed_at
+                        ? formatClock(alert.observed_at)
+                        : 'waktu belum diketahui'}{' '}
+                      · {freshnessLabel(alert.freshness_status)}
+                    </small>
                     <p>
                       Sumber: {alert.source_id ?? 'belum diketahui'} ·{' '}
                       {alert.provenance_ref ??
@@ -3073,6 +3557,7 @@ export function PassengerApp() {
                     disabled={
                       busy !== null || alert.operational_state === 'RECOVERING'
                     }
+                    hidden={recovery?.impact_id === alert.impact_id}
                     onClick={() => void proposeRecovery(alert)}
                   >
                     {busy === 'recovery'
@@ -3118,12 +3603,16 @@ export function PassengerApp() {
             recovery &&
             recovery.original_journey_id === active.journey_id && (
               <section
-                className="operational-section"
+                className="operational-section recovery-section"
                 aria-labelledby="recovery-heading"
               >
                 <div className="section-line">
                   <h2 id="recovery-heading">Rute pengganti</h2>
                 </div>
+                <p className="recovery-anchor">
+                  Dari <strong>{recovery.recovery_anchor.name}</strong> ·{' '}
+                  {formatClock(recovery.recovery_at)} WIB
+                </p>
                 {recoveryStatus && (
                   <div className="feedback warning" role="status">
                     <p>
@@ -3170,14 +3659,13 @@ export function PassengerApp() {
                     </small>
                   </article>
                 )}
-                <p className="recovery-summary">{recoverySummary(recovery)}</p>
-                {!acceptance &&
-                  !recovery.accepted &&
-                  recovery.proposed_journey && (
-                    <p className="fine-print">
-                      Pilih Gunakan rute pengganti ini jika sesuai.
-                    </p>
-                  )}
+                {!recovery.proposed_journey && (
+                  <p className="recovery-summary" role="status">
+                    Rute pengganti belum ditemukan. Coba lagi atau pilih
+                    kendaraan lain.
+                  </p>
+                )}
+
                 {!acceptance &&
                   !recovery.accepted &&
                   active.progress?.revision !== recovery.progress_revision && (
@@ -3233,7 +3721,10 @@ export function PassengerApp() {
                         : 'Gunakan rute pengganti ini'}
                     </button>
                   ))}
-                <details className="recovery-comparison">
+                <details
+                  className="recovery-comparison"
+                  hidden={!recovery.proposed_journey}
+                >
                   <summary>Lihat perubahan rute</summary>
                   <div className="comparison-grid">
                     <div>
@@ -3332,74 +3823,38 @@ export function PassengerApp() {
                     </div>
                   </div>
                 </details>
-                <p className="fine-print">
-                  {recovery.rejoin_status === 'REJOINED'
-                    ? 'Rute pengganti tersambung kembali ke bagian rute awal yang dapat digunakan.'
-                    : recovery.rejoin_status === 'SUFFIX_REPLANNED'
-                      ? 'Sisa perjalanan dihitung ulang karena tidak dapat disambungkan ke rute awal.'
-                      : 'Sambungan yang memenuhi pemeriksaan sistem belum ditemukan.'}
-                </p>
-                <details className="evidence-details">
-                  <summary>Rincian perhitungan dan sumber data</summary>
-                  <p>
-                    Perhitungan ulang dari titik pemulihan yang sama:{' '}
-                    {recovery.baseline_journey
-                      ? `${formatDuration(recovery.baseline_journey.duration_seconds)}, ${recovery.baseline_journey.transfer_count} kali pindah`
-                      : 'rute belum tersedia'}
-                    . Mempertahankan {recovery.preserved_segment_count} tahap
-                    sisa dan mengganti {recovery.changed_segment_count} tahap.
-                    Versi jaringan {recovery.network_snapshot_id}; proyeksi{' '}
-                    {recovery.mobility_projection_version}. Kode pemulihan{' '}
-                    {recovery.recovery_id}.
-                  </p>
-                </details>
               </section>
             )}
-          {workspaceView === 'disruptions' &&
-            !recovery &&
-            currentAlerts.length > 0 && (
-              <p className="recovery-empty">
-                Pilih Cari rute pengganti pada peringatan yang tersedia.
-              </p>
-            )}
-          <details className="optional-copilot">
-            <summary>Bantuan memahami perjalanan</summary>
-            <CopilotDrawer
-              key={
-                recovery?.recovery_id
-                  ? `recovery:${recovery.recovery_id}`
-                  : active
-                    ? `journey:${active.journey_id}`
-                    : 'none'
-              }
-              journeyId={
-                recovery?.recovery_id
-                  ? undefined
-                  : (active?.journey_id ?? selected?.journey_id ?? undefined)
-              }
-              recoveryId={recovery?.recovery_id ?? undefined}
-              defaultQuestion={
-                recovery?.recovery_id
-                  ? 'Jelaskan rute pengganti ini dan dasar rekomendasinya.'
-                  : 'Jelaskan rute ini dan langkah perjalanannya.'
-              }
-            />
-          </details>
         </aside>
         <section className="map-workspace" aria-label="Peta perjalanan">
+          {selectionMode && (
+            <div className="pin-selection-prompt" role="status">
+              <MapPinIcon size={22} aria-hidden="true" />
+              Pilih titik {selectionMode === 'origin' ? 'awal' : 'tujuan'} di
+              peta
+              <button type="button" onClick={() => setPlannerExpanded(true)}>
+                Buka pencarian
+              </button>
+            </div>
+          )}
           <JourneyMap
             journey={displayed ?? undefined}
             overviewRevision={mapOverviewRevision}
             recenterDeviceRevision={deviceRecenterRevision}
             alternativeJourney={
               recoveryWorkspace &&
-              recovery &&
-              !acceptance &&
-              !recovery.accepted &&
-              active?.journey_id === recovery.original_journey_id &&
-              active.progress?.revision === recovery.progress_revision
-                ? recovery.proposed_journey
-                : undefined
+              !recovery &&
+              personalResult?.original_journey_id === active?.journey_id &&
+              personalResult?.progress_revision === active?.progress?.revision
+                ? (personalPreview ?? undefined)
+                : recoveryWorkspace &&
+                    recovery &&
+                    !acceptance &&
+                    !recovery.accepted &&
+                    active?.journey_id === recovery.original_journey_id &&
+                    active.progress?.revision === recovery.progress_revision
+                  ? recovery.proposed_journey
+                  : undefined
             }
             invalidatedSegmentSequences={
               recoveryWorkspace && recovery && !acceptance && !recovery.accepted
@@ -3431,12 +3886,17 @@ export function PassengerApp() {
             selectionMode={selectionMode}
             originPin={originPin}
             destinationPin={destinationPin}
+            draggablePins={{
+              origin: inputModes.origin === 'pin',
+              destination: inputModes.destination === 'pin',
+            }}
             onMapPointSelect={(point) => {
               invalidatePlanningInputs();
               if (selectionMode === 'origin') setOriginPin(point);
               else if (selectionMode === 'destination')
                 setDestinationPin(point);
               setSelectionMode(null);
+              setPlannerExpanded(true);
             }}
             onOriginPinDrag={(point) => {
               invalidatePlanningInputs();
@@ -3447,41 +3907,7 @@ export function PassengerApp() {
               setDestinationPin(point);
             }}
           />
-          {displayingActive &&
-            !recoveryWorkspace &&
-            navGuidance &&
-            active?.status === 'ACTIVE' && (
-              <NavigationHud
-                guidance={navGuidance}
-                direction={
-                  currentWalkNavigation?.evidence === 'OTP_DERIVED_MANEUVER'
-                    ? currentWalkNavigation.maneuvers[
-                        scopedWalkProgress?.maneuverIndex ?? 0
-                      ]?.relativeDirection
-                    : undefined
-                }
-                paused={navigationPaused}
-                locationReady={gpsNavigationReady(
-                  device.position,
-                  device.state,
-                )}
-                onPause={() => setNavigationPaused((value) => !value)}
-                onLocate={() => {
-                  setFollowDevice(true);
-                  if (gpsMapReady(device.position, device.state))
-                    setDeviceRecenterRevision((revision) => revision + 1);
-                  else device.retry();
-                }}
-                onReport={() => {
-                  setWorkspaceView('disruptions');
-                  requestAnimationFrame(() =>
-                    document
-                      .getElementById('report-heading')
-                      ?.scrollIntoView({ block: 'start' }),
-                  );
-                }}
-              />
-            )}
+          {workspaceView === 'map' && activeNavigation}
           <div className="map-workspace-dock" aria-label="Tampilan rute">
             <button
               type="button"

@@ -77,7 +77,7 @@ export async function assertActiveSessionExpiry(
     page.on('request', record);
     try {
       await page
-        .getByRole('button', { name: 'Manuver berikutnya', exact: true })
+        .getByRole('button', { name: 'Petunjuk berikutnya', exact: true })
         .click();
       await page.waitForFunction(
         (expected) =>
@@ -89,11 +89,11 @@ export async function assertActiveSessionExpiry(
         index + 1,
       );
       await page
-        .getByRole('button', { name: 'Jeda navigasi', exact: true })
+        .getByRole('button', { name: 'Jeda panduan', exact: true })
         .click();
       assert.equal(await card.getAttribute('data-navigation-paused'), 'true');
       await page
-        .getByRole('button', { name: 'Lanjutkan navigasi', exact: true })
+        .getByRole('button', { name: 'Lanjutkan panduan', exact: true })
         .click();
       assert.equal(await card.getAttribute('data-navigation-paused'), 'false');
       assert.equal(

@@ -345,7 +345,7 @@ try {
         });
         await page
           .getByRole('region', { name: 'Pilihan perjalanan' })
-          .getByRole('button')
+          .locator('button[data-journey-id]')
           .first()
           .waitFor();
       }
@@ -370,7 +370,7 @@ try {
       ];
       await page
         .getByRole('region', { name: 'Pilihan perjalanan' })
-        .getByRole('button')
+        .locator('button[data-journey-id]')
         .nth(rows.indexOf(selected))
         .click();
       await page.waitForFunction(

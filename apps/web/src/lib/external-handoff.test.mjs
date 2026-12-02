@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   EXTERNAL_PROVIDERS,
+  labelledDestination,
   handoffDestinationText,
   handoffPickupText,
 } from './external-handoff.ts';
@@ -47,4 +48,36 @@ test('FR-006: destination copy never invents missing or invalid coordinates', ()
     assert.equal(url.search, ''); // no automatic location disclosure or guessed booking scheme
     assert.equal(url.hash, '');
   }
+});
+
+test('handoff labels follow the same target coordinates and never a newly edited different destination', () => {
+  const target = {
+    name: 'Tujuan',
+    latitude: -6.2,
+    longitude: 106.8,
+    otp_stop_id: null,
+  };
+  assert.equal(
+    labelledDestination(target, {
+      name: 'SIMULASI tujuan A',
+      latitude: -6.2,
+      longitude: 106.8,
+    }).name,
+    'SIMULASI tujuan A',
+  );
+  assert.equal(
+    labelledDestination(target, {
+      name: 'SIMULASI tujuan B',
+      latitude: -6.3,
+      longitude: 106.9,
+    }),
+    target,
+  );
+  assert.equal(
+    labelledDestination(
+      { name: 'Tujuan' },
+      { name: 'SIMULASI tujuan A', latitude: -6.2, longitude: 106.8 },
+    ).name,
+    'Tujuan',
+  );
 });

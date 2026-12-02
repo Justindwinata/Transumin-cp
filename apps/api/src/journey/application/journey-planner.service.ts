@@ -72,7 +72,9 @@ export class JourneyPlannerService {
         'Network snapshot is not finalized.',
       );
 
-    const excludedRoutes = new Set<string>();
+    const excludedRoutes = new Set<string>(
+      request.personalExcludedRouteIds ?? [],
+    );
     const accepted: JourneyAlternative[] = [];
     const acceptedFingerprints = new Set<string>();
     let rejectedCandidateCount = 0;
@@ -95,11 +97,35 @@ export class JourneyPlannerService {
         );
 
       for (const candidate of candidates) {
+        // Defend against an adapter ignoring passenger-local avoidance.
+        if (
+          candidate.legs.some(
+            (leg) =>
+              leg.routeId !== null &&
+              (request.personalExcludedRouteIds ?? []).includes(leg.routeId),
+          )
+        )
+          continue;
         const identityResolvedLegs = await this.identities.resolveLegs(
           candidate.legs,
           snapshot,
         );
         assertCanonicalStateBindings(identityResolvedLegs);
+        const personallyAvoided = identityResolvedLegs.filter((leg) =>
+          leg.entityBindings.some(
+            (binding) =>
+              binding.mobilityEntityId !== null &&
+              (request.personalExcludedEntityIds ?? []).includes(
+                binding.mobilityEntityId,
+              ),
+          ),
+        );
+        if (personallyAvoided.length) {
+          for (const leg of personallyAvoided)
+            if (leg.routeId) excludedRoutes.add(leg.routeId);
+          continue;
+        }
+
         const validationStarted = performance.now();
         const validation = await this.validateState(identityResolvedLegs);
         stateValidationMilliseconds += performance.now() - validationStarted;

@@ -51,6 +51,9 @@ const expectedMigrations = [
   '202610180001_copilot_audit',
   '202610190001_auth_foundation',
   '202610190002_operator_recovery',
+  '202610200001_admin_field_review',
+  '202612010001_operator_monitoring',
+  '202612020001_monitor_restrictions',
 ];
 
 describe('FR-007 SAMPLE scratch PostgreSQL/PostGIS HTTP integration', () => {
@@ -128,7 +131,7 @@ describe('FR-007 SAMPLE scratch PostgreSQL/PostGIS HTTP integration', () => {
     await database.destroy(); // Harness owns scratch deletion; finalized evidence stays immutable.
   });
 
-  it('applies exactly the coordinated 20 migrations and uses PostGIS', async () => {
+  it('applies exactly the coordinated migrations and uses PostGIS', async () => {
     const files = (
       await readdir(
         new URL('../infrastructure/database/migrations/', import.meta.url),

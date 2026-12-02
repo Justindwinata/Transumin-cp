@@ -328,7 +328,7 @@ try {
     active = chosen;
     await page
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button')
+      .locator('button[data-journey-id]')
       .nth(plans.indexOf(chosen))
       .click();
     await page.locator('.maplibregl-canvas').first().waitFor();

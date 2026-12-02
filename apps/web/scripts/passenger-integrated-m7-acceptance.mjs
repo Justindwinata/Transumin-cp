@@ -277,7 +277,7 @@ try {
   await step(3, async () => {
     const buttons = page
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button');
+      .locator('button[data-journey-id]');
     await buttons.nth(plans.indexOf(active)).click();
     await page.locator('.maplibregl-canvas').first().waitFor();
     await page.locator('.leg-list').first().waitFor();

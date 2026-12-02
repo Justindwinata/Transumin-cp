@@ -73,7 +73,9 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm data:contracts:check && pnpm openapi:validate && pnpm api:types:check && pnpm format:check && pnpm build",
     "data:contracts:metadata": "node scripts/data/validate-data-contracts.mjs --metadata-only",
     "check:source": "pnpm lint && pnpm typecheck && pnpm test && pnpm data:contracts:metadata && pnpm openapi:validate && pnpm api:types:check && pnpm format:check && pnpm build",
-    "passenger:local": "node scripts/dev/with-env.mjs --filter @transum-in/api exec tsx src/journey/cp2-isolated-browser.cli.ts --suite=SMOKE --production-web --exact-runtime-grants --serve-local"
+    "passenger:local": "node scripts/dev/with-env.mjs --filter @transum-in/api exec tsx src/journey/cp2-isolated-browser.cli.ts --suite=SMOKE --production-web --exact-runtime-grants --serve-local",
+    "test:release": "node --test scripts/release/package-source.test.mjs && node infra/deployment/health-check.test.mjs",
+    "release:source": "node scripts/release/package-source.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

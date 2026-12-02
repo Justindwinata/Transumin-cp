@@ -31,6 +31,7 @@ const specs = [
   'src/journey/journey-x1b.integration.spec.ts',
   'src/copilot/copilot.integration.spec.ts',
   'src/auth/auth.integration.spec.ts',
+  'src/monitoring/monitoring.integration.spec.ts',
   'src/operator-recovery/operator-recovery.integration.spec.ts',
 ] as const;
 // Exact registered path only; targeted runs retain every scratch ownership/cleanup guard.

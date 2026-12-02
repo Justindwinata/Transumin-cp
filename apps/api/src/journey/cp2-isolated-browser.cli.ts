@@ -143,10 +143,22 @@ async function copyTable(
       params,
     )
   ).rows as Record<string, unknown>[];
-  for (const row of rows) {
-    const values = columns.map((column: string) => row[column]);
+  for (let offset = 0; offset < rows.length; offset += 100) {
+    const values: unknown[] = [];
+    const tuples = rows.slice(offset, offset + 100).map((row) => {
+      return (
+        '(' +
+        columns
+          .map((column) => {
+            values.push(row[column]);
+            return '$' + values.length;
+          })
+          .join(',') +
+        ')'
+      );
+    });
     await target.query(
-      `insert into ${table} (${columns.map(q).join(',')}) values (${values.map((_: unknown, i: number) => `$${i + 1}`).join(',')}) on conflict do nothing`,
+      `insert into ${table} (${columns.map(q).join(',')}) values ${tuples.join(',')} on conflict do nothing`,
       values,
     );
   }
@@ -738,8 +750,12 @@ async function main() {
         source,
         target,
         'twin.mobility_entity',
-        'id = any($1::uuid[])',
-        [entityIds],
+        serveLocal
+          ? `id = any($1::uuid[])
+              or id in (select mobility_entity_id from transit.transit_segment where dataset_version_id = any($2::uuid[]))
+              or id in (select mobility_entity_id from spatial.rail_topology_edge where dataset_version_id = any($2::uuid[]))`
+          : 'id = any($1::uuid[])',
+        serveLocal ? [entityIds, versions] : [entityIds],
       );
       await copyTable(
         source,
@@ -764,6 +780,13 @@ async function main() {
         'transit.trip',
         'transit.stop_time',
         'spatial.rail_topology_station',
+        ...(serveLocal
+          ? [
+              'transit.transit_segment',
+              'transit.trip_segment_traversal',
+              'spatial.rail_topology_edge',
+            ]
+          : []),
       ])
         await copyTable(
           source,
@@ -1091,6 +1114,7 @@ async function main() {
             API_PORT: '3305',
             CONTROLLED_REVIEW_ENABLED: 'false',
             ADMIN_FIELD_REVIEW_ENABLED: 'true',
+            MONITOR_AUTOSCAN_ENABLED: 'true',
           },
         },
       );
@@ -1326,7 +1350,15 @@ async function main() {
       console.log(JSON.stringify({ suite: key, script }));
       const suite = spawn(process.execPath, [script], {
         cwd: ROOT,
-        env: browserEnv,
+        // Fixture clock mutation belongs to the guarded test runner only.
+        // Runtime API and web never receive this privileged scratch URL.
+        env:
+          key === 'REPORTING_RATE_LIMIT'
+            ? {
+                ...browserEnv,
+                CP2_FIXTURE_DATABASE_URL: urlFor(base, database),
+              }
+            : browserEnv,
         stdio: 'inherit',
       });
       const suiteCode = await new Promise<number | null>((resolve, reject) => {

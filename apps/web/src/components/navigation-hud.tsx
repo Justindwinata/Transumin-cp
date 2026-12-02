@@ -17,6 +17,9 @@ type Props = Readonly<{
   onPause: () => void;
   onLocate: () => void;
   onReport: () => void;
+  maneuverIndex?: number;
+  maneuverTotal?: number;
+  onNextManeuver?: () => void;
 }>;
 
 /** Only supplied routing instructions are displayed; no inferred street turns. */
@@ -28,6 +31,9 @@ export function NavigationHud({
   onPause,
   onLocate,
   onReport,
+  maneuverIndex = 0,
+  maneuverTotal = 0,
+  onNextManeuver,
 }: Props) {
   const tracking = guidance.progressStatus === 'TRACKING' && !paused;
   return (
@@ -55,16 +61,23 @@ export function NavigationHud({
               )[direction] ?? ''}
             </span>
           )}
-          <span data-navigation-instruction>{guidance.title}</span>
+          <span>{guidance.destination || guidance.title}</span>
         </strong>
-        {guidance.destination && (
-          <span>Tujuan tahap: {guidance.destination}</span>
+        {guidance.destination && guidance.title !== guidance.destination && (
+          <span data-navigation-instruction>{guidance.title}</span>
         )}
         {guidance.nextInstruction && guidance.nextDistanceMeters !== null && (
           <p>
             {tracking ? 'Sekitar' : 'Dari awal tahap, sekitar'}{' '}
             {formatDistance(guidance.nextDistanceMeters)}:{' '}
             {guidance.nextInstruction}
+          </p>
+        )}
+        {maneuverTotal > 0 && (
+          <p className="navigation-step-progress" data-testid="walk-progress">
+            Langkah {maneuverIndex + 1} dari {maneuverTotal}
+            {guidance.nextDistanceMeters !== null &&
+              ` · berikutnya ±${formatDistance(guidance.nextDistanceMeters)}`}
           </p>
         )}
         <small>
@@ -74,6 +87,16 @@ export function NavigationHud({
         </small>
       </div>
       <div className="navigation-hud-actions">
+        {maneuverTotal > 1 && onNextManeuver && (
+          <button
+            className="navigation-next-instruction"
+            type="button"
+            disabled={paused}
+            onClick={onNextManeuver}
+          >
+            Petunjuk berikutnya
+          </button>
+        )}
         <button
           type="button"
           onClick={onLocate}

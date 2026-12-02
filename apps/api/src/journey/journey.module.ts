@@ -1,3 +1,4 @@
+import { RoadTransferController } from './interface/road-transfer.controller.js';
 import { Module } from '@nestjs/common';
 
 import { DatabaseModule } from '../infrastructure/database/database.module.js';
@@ -22,7 +23,12 @@ import { PassengerServiceGuard } from './interface/passenger-service.guard.js';
 
 @Module({
   imports: [DatabaseModule, MobilityTwinModule, DisruptionModule],
-  controllers: [JourneyController, ActiveJourneyController, RecoveryController],
+  controllers: [
+    RoadTransferController,
+    JourneyController,
+    ActiveJourneyController,
+    RecoveryController,
+  ],
   providers: [
     JourneyPlannerService,
     PassengerServiceGuard,

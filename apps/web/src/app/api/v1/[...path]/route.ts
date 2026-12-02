@@ -45,7 +45,9 @@ async function forward(
 
   let base: string;
   try {
-    const adminReview = resource.startsWith('admin/passenger-reports');
+    const adminReview =
+      resource.startsWith('admin/passenger-reports') ||
+      resource.startsWith('monitoring');
     if (adminReview && !process.env.ADMIN_REVIEW_API_BASE_URL)
       return jsonError(
         'ADMIN_REVIEW_NOT_CONFIGURED',

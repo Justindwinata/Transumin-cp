@@ -124,8 +124,16 @@ try {
               .click();
           else
             await page
-              .getByRole('combobox', { name: /^Urutkan berdasarkan/ })
-              .selectOption(preference);
+              .getByRole('button', {
+                name: {
+                  BALANCED: 'Seimbang',
+                  FASTEST: 'Tercepat',
+                  FEWEST_TRANSFERS: 'Sedikit pindah',
+                  LEAST_WALKING: 'Sedikit jalan',
+                }[preference],
+                exact: true,
+              })
+              .click();
           const response = await pending;
           const body = await response.json();
           assert.equal(response.status(), 201, JSON.stringify(body.error));
@@ -134,7 +142,7 @@ try {
           assert.equal(selected.routing_context.provider, 'OTP');
           await page
             .getByRole('region', { name: 'Pilihan perjalanan' })
-            .getByRole('button')
+            .locator('button[data-journey-id]')
             .first()
             .waitFor();
           assert.equal(

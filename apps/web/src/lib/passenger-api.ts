@@ -1,3 +1,4 @@
+import type { operations } from '@transum-in/shared-types';
 import type {
   Journey,
   JourneyAlert,
@@ -47,7 +48,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const timer = setTimeout(
     () =>
       controller.abort(new DOMException('Request timed out.', 'TimeoutError')),
-    path === 'recoveries' && method === 'POST' ? 125_000 : 35_000,
+    (path === 'recoveries' || path === 'journeys/mixed-options') &&
+      method === 'POST'
+      ? 125_000
+      : 35_000,
   );
   try {
     const response = await fetch(`/api/passenger/${path}`, {
@@ -126,7 +130,37 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 }
 
+export type PersonalAlternatives =
+  operations['createPersonalReportAlternatives']['responses'][200]['content']['application/json']['data'];
+
 export const passengerApi = {
+  mixedOptions: (
+    input: operations['discoverMixedTransferPrefixes']['requestBody']['content']['application/json'],
+    signal?: AbortSignal,
+  ) =>
+    request<
+      operations['discoverMixedTransferPrefixes']['responses'][200]['content']['application/json']['data']
+    >('journeys/mixed-options', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      signal,
+    }),
+  roadEstimates: (
+    candidates: operations['estimateRoadTransfers']['requestBody']['content']['application/json']['candidates'],
+    signal?: AbortSignal,
+  ) =>
+    request<
+      operations['estimateRoadTransfers']['responses'][200]['content']['application/json']['data']
+    >('journeys/road-estimates', {
+      method: 'POST',
+      body: JSON.stringify({ candidates }),
+      signal,
+    }),
+  personalAlternatives: (reportId: string) =>
+    request<PersonalAlternatives>(
+      `passenger-reports/${reportId}/alternatives`,
+      { method: 'POST' },
+    ),
   config: () => request<{ network_snapshot_id: string }>('config'),
   planningHealth: () =>
     request<{

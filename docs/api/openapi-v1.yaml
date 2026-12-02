@@ -13,6 +13,70 @@ tags:
   - name: Operator Recovery
   - name: Copilot
 paths:
+  /api/v1/monitoring:
+    get:
+      operationId: getMonitoringInbox
+      description: Analyst or ADMIN. Source evidence, explicit freshness, latest source health and up to 200 findings. RESEARCHER_OPERATOR is the compatibility role code for Analyst. Observations do not imply transit closure.
+      security: [{operatorSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/ObjectResponse'}
+        '401': {$ref: '#/components/responses/ErrorResponse'}
+        '403': {$ref: '#/components/responses/ErrorResponse'}
+  /api/v1/monitoring/targets:
+    get:
+      operationId: searchMonitoringRestrictionTargets
+      description: ADMIN only. Up to 30 canonical TransJakarta or Mikrotrans routes in the current finalized transit snapshot. Literal search, no caller-supplied geometry or guessed IDs.
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 80}}
+      responses:
+        '200': {$ref: '#/components/responses/ObjectResponse'}
+        '401': {$ref: '#/components/responses/ErrorResponse'}
+        '403': {$ref: '#/components/responses/ErrorResponse'}
+  /api/v1/monitoring/scan:
+    post:
+      operationId: scanOperationalSources
+      description: Analyst only. Bounded, deduplicated source fetch. Minimum 30 second cooldown; single database advisory lock across workers. Requires separate review runtime. Feed failure is not evidence of safe roads.
+      security: [{operatorSession: []}]
+      responses:
+        '201': {$ref: '#/components/responses/ObjectResponse'}
+        '409': {$ref: '#/components/responses/ErrorResponse'}
+        '503': {$ref: '#/components/responses/ErrorResponse'}
+  /api/v1/monitoring/{findingId}/{action}:
+    post:
+      operationId: reviewMonitoringFinding
+      description: Analyst submits or dismisses NEW evidence. A different ADMIN publishes or rejects SUBMITTED evidence; ADMIN can revoke PUBLISHED bulletins. Expired evidence cannot be submitted or published. Restrict requires a current canonical route, confirmed service consequence and documented ADMIN_FIELD_REVIEW within 30 minutes. It ingests an UNAVAILABLE service incident into the existing lifecycle, not an inferred flood closure. Release retracts that incident; retries preserve the original evidence and expiry.
+      security: [{operatorSession: []}]
+      parameters:
+        - {name: findingId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: action, in: path, required: true, schema: {type: string, enum: [submit, dismiss, publish, reject, revoke, restrict, release]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, reason]
+              properties:
+                revision: {type: integer, minimum: 1}
+                reason: {type: string, minLength: 3, maxLength: 1000}
+                valid_for_minutes: {type: integer, minimum: 5, maximum: 60, description: Required for publish/restrict; cannot outlive source expiry.}
+                entity_id: {type: string, format: uuid, description: Required for restrict; canonical route from targets.}
+                evidence_reference: {type: string, minLength: 3, maxLength: 1000, description: Required for restrict.}
+                observed_at: {type: string, format: date-time, description: Required for restrict; service evidence within 30 minutes.}
+                confirmed: {type: boolean, const: true, description: Required for restrict.}
+      responses:
+        '201': {$ref: '#/components/responses/ObjectResponse'}
+        '400': {$ref: '#/components/responses/ErrorResponse'}
+        '403': {$ref: '#/components/responses/ErrorResponse'}
+        '404': {$ref: '#/components/responses/ErrorResponse'}
+        '409': {$ref: '#/components/responses/ErrorResponse'}
+  /api/v1/monitoring-bulletins:
+    get:
+      operationId: listPublishedRoadBulletins
+      description: Public minimal fields from approved, unexpired bulletins only. No internal notes, raw evidence, actors or credentials. Poll interval 15 seconds is a client refresh interval, not a realtime guarantee.
+      responses:
+        '200': {$ref: '#/components/responses/CollectionResponse'}
   /api/v1/transit/operators:
     get:
       operationId: listTransitOperators
@@ -378,6 +442,60 @@ paths:
         '401': {$ref: '#/components/responses/ErrorResponse'}
         '409': {$ref: '#/components/responses/ErrorResponse'}
         '422': {$ref: '#/components/responses/ErrorResponse'}
+  /api/v1/operator-recovery/analyses/catalog:
+    get:
+      security: [{internalBearer: []}]
+      tags: [Operator Recovery]
+      operationId: listOperatorRecoveryInputs
+      description: Lists active bus routes and optional route segments from the specified finalized snapshot. Requires RESEARCHER_OPERATOR or ADMIN.
+      parameters:
+        - name: snapshot_id
+          in: query
+          required: true
+          schema: {type: string, format: uuid}
+        - name: route_id
+          in: query
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Bounded catalog of routes and segments, with truncation indicated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  meta: {type: object}
+                  data:
+                    type: object
+                    required: [routes, segments, truncated]
+                    properties:
+                      truncated: {type: boolean}
+                      routes:
+                        type: array
+                        maxItems: 500
+                        items:
+                          type: object
+                          required: [id, code, name]
+                          properties:
+                            id: {type: string, format: uuid}
+                            code: {type: string}
+                            name: {type: string}
+                      segments:
+                        type: array
+                        maxItems: 2000
+                        items:
+                          type: object
+                          required: [id, mobility_entity_id, direction, from, to]
+                          properties:
+                            id: {type: string, format: uuid}
+                            mobility_entity_id: {type: string, format: uuid}
+                            direction: {type: integer, enum: [0, 1]}
+                            from: {type: string}
+                            to: {type: string}
+        '401': {$ref: '#/components/responses/ErrorResponse'}
+        '403': {$ref: '#/components/responses/ErrorResponse'}
+        '422': {$ref: '#/components/responses/ErrorResponse'}
   /api/v1/operator-recovery/analyses/{analysisId}:
     parameters:
       - {$ref: '#/components/parameters/AnalysisId'}
@@ -503,6 +621,155 @@ paths:
         '200': {$ref: '#/components/responses/PassengerReportResponse'}
         '400': {$ref: '#/components/responses/ErrorResponse'}
         '404': {$ref: '#/components/responses/ErrorResponse'}
+  /api/v1/journeys/mixed-options:
+    post:
+      tags: [Journeys]
+      operationId: discoverMixedTransferPrefixes
+      description: Evaluates up to 32 actual stops from full-transit alternatives within a bounded routing budget, independently routes prefixes and estimates CAR continuation, and returns the three earliest computed arrivals including initial waiting, transfer and pickup assumptions. Partial coverage is disclosed. No interpolated stop arrival, provider ETA, booking, or global-optimum claim. Optional owned report scopes avoidance and the confirmed origin/time to its active journey.
+      parameters:
+        - {$ref: '#/components/parameters/JourneyOwner'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [origin, destination, departure_at, network_snapshot_id]
+              properties:
+                origin: {$ref: '#/components/schemas/GeoPoint'}
+                destination: {$ref: '#/components/schemas/GeoPoint'}
+                departure_at: {type: string, format: date-time}
+                network_snapshot_id: {$ref: '#/components/schemas/Uuid'}
+                preference: {type: string, enum: [BALANCED, FASTEST, FEWEST_TRANSFERS, LEAST_WALKING]}
+                report_id: {$ref: '#/components/schemas/Uuid'}
+      responses:
+        '200':
+          description: Independently routed prefixes and the current full-transit arrival used for comparison.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [baseline_arrival_at, candidates, scope, maximum_candidates]
+                    properties:
+                      baseline_arrival_at: {type: string, format: date-time}
+                      departure_at: {type: string, format: date-time}
+                      available_stop_count: {type: integer, minimum: 0}
+                      evaluated_stop_count: {type: integer, minimum: 0, maximum: 32}
+                      unavailable_stop_count: {type: integer, minimum: 0}
+                      search_complete: {type: boolean}
+                      scope: {type: string, const: BOUNDED_STOP_DISCOVERY}
+                      maximum_candidates: {type: integer, const: 3}
+                      candidates:
+                        type: array
+                        maxItems: 3
+                        items:
+                          type: object
+                          required: [pickup, transit_prefix]
+                          properties:
+                            pickup: {$ref: '#/components/schemas/JourneyEndpoint'}
+                            transit_prefix: {$ref: '#/components/schemas/Journey'}
+                            estimated_arrival_at: {type: [string, 'null'], format: date-time}
+                            estimated_duration_seconds: {type: [number, 'null'], minimum: 0}
+                            road_duration_seconds: {type: [number, 'null'], minimum: 0}
+                            road_distance_meters: {type: [number, 'null'], minimum: 0}
+                            graph_sha256: {type: [string, 'null']}
+                            pickup_wait_assumption_seconds: {type: integer, const: 300}
+                            transfer_buffer_seconds: {type: integer, const: 300}
+                            evidence_type: {type: string, const: ESTIMATED}
+        '400': {$ref: '#/components/responses/ErrorResponse'}
+        '404': {$ref: '#/components/responses/ErrorResponse'}
+        '409': {$ref: '#/components/responses/ErrorResponse'}
+        '503': {$ref: '#/components/responses/ErrorResponse'}
+  /api/v1/journeys/road-estimates:
+    post:
+      tags: [Journeys]
+      operationId: estimateRoadTransfers
+      description: Bounded provider-neutral CAR estimates on the manifested OTP street graph. No live traffic, driver availability, fare, booking, or hazard-passability claim. Pickup waiting and transfer buffers are explicit scenario assumptions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [candidates]
+              properties:
+                candidates:
+                  type: array
+                  minItems: 1
+                  maxItems: 3
+                  items:
+                    type: object
+                    required: [key, origin, destination, departure_at]
+                    properties:
+                      key: {type: string, maxLength: 100}
+                      origin: {$ref: '#/components/schemas/GeoPoint'}
+                      destination: {$ref: '#/components/schemas/GeoPoint'}
+                      departure_at: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Route model or explicit unavailable result for every candidate.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 3
+                    items:
+                      type: object
+                      required: [key, status, duration_seconds, distance_meters, graph_sha256, evidence_type, profile, pickup_wait_assumption_seconds, transfer_buffer_seconds]
+                      properties:
+                        key: {type: string}
+                        status: {type: string, enum: [AVAILABLE, UNAVAILABLE]}
+                        duration_seconds: {type: [number, 'null'], minimum: 0}
+                        distance_meters: {type: [number, 'null'], minimum: 0}
+                        graph_sha256: {type: [string, 'null']}
+                        evidence_type: {type: string, const: ESTIMATED}
+                        profile: {type: string, const: CAR}
+                        pickup_wait_assumption_seconds: {type: integer, const: 300}
+                        transfer_buffer_seconds: {type: integer, const: 300}
+        '400': {$ref: '#/components/responses/ErrorResponse'}
+  /api/v1/passenger-reports/{reportId}/alternatives:
+    parameters:
+      - {name: reportId, in: path, required: true, schema: {$ref: '#/components/schemas/Uuid'}}
+      - {$ref: '#/components/parameters/JourneyOwner'}
+    post:
+      tags: [Journeys]
+      operationId: createPersonalReportAlternatives
+      description: Read-only owner-scoped preview avoiding routes bound to the reported entity. Does not verify the report, modify shared operational state, or mutate journey progress. Starting a returned alternative uses the normal activation contract for a separate continuation journey.
+      responses:
+        '200':
+          description: Private alternatives, no transit, or confirmation of alighting required. Provider ETA and booking are not supplied.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [report_id, original_journey_id, progress_revision, scope, status, anchor, destination, alternatives]
+                    properties:
+                      report_id: {$ref: '#/components/schemas/Uuid'}
+                      original_journey_id: {$ref: '#/components/schemas/Uuid'}
+                      progress_revision: {type: integer, minimum: 1}
+                      scope: {type: string, const: PERSONAL_AVOIDANCE}
+                      status: {type: string, enum: [AVAILABLE, NO_TRANSIT, CONFIRM_ALIGHTING]}
+                      anchor: {$ref: '#/components/schemas/JourneyEndpoint'}
+                      destination: {$ref: '#/components/schemas/JourneyEndpoint'}
+                      requires_anchor_confirmation: {type: boolean}
+                      alternatives: {type: array, maxItems: 3, items: {$ref: '#/components/schemas/Journey'}}
+        '400': {$ref: '#/components/responses/ErrorResponse'}
+        '404': {$ref: '#/components/responses/ErrorResponse'}
+        '409': {$ref: '#/components/responses/ErrorResponse'}
+        '503': {$ref: '#/components/responses/ErrorResponse'}
   /api/v1/admin/passenger-reports:
     get:
       tags: [Journeys]
@@ -685,6 +952,15 @@ components:
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 8, maxLength: 128}}
     ActivationIdempotencyKey: {name: Idempotency-Key, in: header, required: true, description: Logical activation idempotency key; retries with the same key and equivalent plan replay one server-generated instance., schema: {type: string, minLength: 8, maxLength: 128, pattern: '^[A-Za-z0-9._:-]+$'}}
   responses:
+    ObjectResponse:
+      description: Operational monitoring result envelope
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {type: object, additionalProperties: true}
     TransitPlaceCollectionResponse:
       description: Snapshot-scoped canonical transit places
       content: {application/json: {schema: {$ref: '#/components/schemas/TransitPlaceCollectionEnvelope'}}}

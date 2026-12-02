@@ -195,12 +195,12 @@ try {
 
     await page
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button')
+      .locator('button[data-journey-id]')
       .first()
       .waitFor({ timeout: 120000 });
     await page
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button')
+      .locator('button[data-journey-id]')
       .first()
       .click();
     await page.locator('.leg-list').first().waitFor({ timeout: 30000 });

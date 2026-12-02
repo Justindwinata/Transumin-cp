@@ -84,9 +84,6 @@ try {
   const emit = (pos) => page.evaluate((p) => window.__gpsWatch(p), pos);
 
   await page.goto(webUrl, { waitUntil: 'domcontentloaded' });
-  await page
-    .getByText('Status layanan & contoh perjalanan', { exact: true })
-    .click();
   await page.getByRole('button', { name: /Muat contoh perjalanan/ }).waitFor();
   const plan = page.waitForResponse(
     (r) =>
@@ -98,7 +95,7 @@ try {
   assert.equal((await plan).status(), 201);
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 60000 });
   const journeyMeta = await (await plan).json().catch(() => null);
@@ -107,7 +104,7 @@ try {
 
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .click();
   const activation = page.waitForResponse(
@@ -181,7 +178,7 @@ try {
     detailA !== detailB || /Tersisa/i.test(detailB);
 
   // Pause/stop navigation keeps active segment highlight and manual controls.
-  await page.getByRole('button', { name: 'Jeda navigasi' }).click();
+  await page.getByRole('button', { name: 'Jeda panduan' }).click();
   await page.getByText(/Status navigasi:.*dijeda/i).waitFor({ timeout: 15000 });
   const afterPause = await page.evaluate(() =>
     document
@@ -192,7 +189,7 @@ try {
     afterPause === 'false' || afterPause === 'true',
     'Device tracked attr missing after pause.',
   );
-  await page.getByRole('button', { name: 'Lanjutkan navigasi' }).click();
+  await page.getByRole('button', { name: 'Lanjutkan panduan' }).click();
   await page
     .getByText(/Status navigasi:/)
     .first()
@@ -231,19 +228,16 @@ try {
   const deniedPage = await denied.newPage();
   await deniedPage.goto(webUrl, { waitUntil: 'domcontentloaded' });
   await deniedPage
-    .getByText('Status layanan & contoh perjalanan', { exact: true })
-    .click();
-  await deniedPage
     .getByRole('button', { name: /Muat contoh perjalanan/ })
     .click();
   await deniedPage
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120000 });
   await deniedPage
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .click();
   await deniedPage.getByRole('button', { name: 'Mulai Perjalanan' }).click();

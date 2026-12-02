@@ -213,7 +213,7 @@ async function plan(session) {
   session.candidates = list;
   await session.page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120_000 });
   return list;
@@ -221,7 +221,7 @@ async function plan(session) {
 async function activate(session, index) {
   const choice = session.page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .nth(index);
   await choice.click();
   session.journey = ok(

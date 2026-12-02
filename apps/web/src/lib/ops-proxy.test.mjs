@@ -141,3 +141,19 @@ test('admin report proxy bounds paths and methods without accepting credentials 
     false,
   );
 });
+
+test('monitoring restrictions and literal bounded target lookup stay within the ops proxy boundary', () => {
+  const id = 'f0420e71-3c3c-4bbb-8c7a-483610c4ab13';
+  assert.equal(allowedResource('GET', 'monitoring/targets?q=6H'), true);
+  assert.equal(
+    allowedResource('GET', 'monitoring/targets?q=6H&upstream=evil'),
+    false,
+  );
+  assert.equal(
+    allowedResource('GET', 'monitoring/targets?q=' + 'a'.repeat(721)),
+    false,
+  );
+  for (const action of ['restrict', 'release'])
+    assert.equal(allowedResource('POST', `monitoring/${id}/${action}`), true);
+  assert.equal(allowedResource('GET', `monitoring/${id}/restrict`), false);
+});

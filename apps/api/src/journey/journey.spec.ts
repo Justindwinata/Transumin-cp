@@ -1007,3 +1007,47 @@ describe('Concurrent preference-search lifecycle', () => {
     }
   });
 });
+
+it('personal avoidance stays request-local and never marks an operational closure', async () => {
+  const first = alternative('route-6h', 'entity-6h');
+  const other = alternative('route-6a', 'entity-6a');
+  const fixture = plannerFixture({
+    attempts: [
+      [first, other],
+      [first, other],
+    ],
+    states: [],
+  });
+  const result = await fixture.planner.plan({
+    ...request,
+    personalExcludedRouteIds: ['route-6h'],
+  });
+  assert.ok(
+    result.alternatives.every((option) =>
+      option.legs.every((leg) => leg.routeId !== 'route-6h'),
+    ),
+  );
+  assert.deepEqual(fixture.calls[0]?.excludedRouteIds, ['route-6h']);
+  assert.equal(result.rejectedCandidateCount, 0);
+  const normal = await fixture.planner.plan(request);
+  assert.ok(
+    normal.alternatives.some((option) =>
+      option.legs.some((leg) => leg.routeId === 'route-6h'),
+    ),
+  );
+});
+
+it('personal stop avoidance rejects a different route through the same reported entity', async () => {
+  const fixture = plannerFixture({
+    attempts: [[alternative('route-a', 'a')], [alternative('route-b', 'b')]],
+    states: [],
+    extraBindings: ['reported-stop'],
+  });
+  await assert.rejects(
+    fixture.planner.plan({
+      ...request,
+      personalExcludedEntityIds: ['reported-stop'],
+    }),
+    JourneyRoutingError,
+  );
+});
