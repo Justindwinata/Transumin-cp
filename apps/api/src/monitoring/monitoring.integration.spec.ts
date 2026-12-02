@@ -58,6 +58,14 @@ describe('SIMULASI UJI monitoring PostgreSQL/PostGIS workflow', () => {
     service.onModuleDestroy();
     await db.destroy();
   });
+  it('hazard evidence CHECK is validated after the forward migration', async () => {
+    const result = await sql<{
+      convalidated: boolean;
+    }>`select convalidated from pg_constraint where conrelid='disruption.event'::regclass and conname='disruption_event_hazard_evidence_check'`.execute(
+      db,
+    );
+    assert.equal(result.rows[0]?.convalidated, true);
+  });
   it('new/submitted never public; independent admin publishes, expiry/revoke hides', async () => {
     const id = await insert();
     assert.equal((await service.bulletins()).length, 0);

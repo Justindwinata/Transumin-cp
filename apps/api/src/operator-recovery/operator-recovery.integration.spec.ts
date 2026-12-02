@@ -54,6 +54,7 @@ const expectedMigrations = [
   '202610200001_admin_field_review',
   '202612010001_operator_monitoring',
   '202612020001_monitor_restrictions',
+  '202612020002_validate_hazard_evidence',
 ];
 
 describe('FR-007 SAMPLE scratch PostgreSQL/PostGIS HTTP integration', () => {

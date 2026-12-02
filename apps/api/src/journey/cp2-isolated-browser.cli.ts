@@ -1557,7 +1557,7 @@ async function main() {
         const restoredCatalog = await catalog(restored);
         const invalidCatalog = (rows: typeof originalCatalog) =>
           rows.filter((row) => row.valid === false);
-        // Migration 202610080001 deliberately leaves legacy hazard evidence NOT VALID.
+        // Migration 202612020002 completes legacy hazard-evidence validation.
         for (const [scope, rows] of [
           ['original', originalCatalog],
           ['restored', restoredCatalog],
@@ -1569,14 +1569,7 @@ async function main() {
               name,
               item,
             })),
-            [
-              {
-                kind: 'constraint',
-                schema: 'disruption',
-                name: 'event',
-                item: 'disruption_event_hazard_evidence_check',
-              },
-            ],
+            [],
             `Unexpected invalid constraint/index in ${scope} catalog`,
           );
         const definitionDifferences = originalCatalog.flatMap((row, index) =>

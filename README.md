@@ -2,7 +2,7 @@
 
 Status finalisasi 2 Desember 2026: source dan pengujian lokal tersedia; rilis operasional dengan ETA real-time masih tertahan karena akses feed operator/Google Routes belum tersedia. Graf perjalanan yang terpasang memakai jadwal historis 2 Oktober 2026. Jangan menggunakan hasil tersebut sebagai ETA keberangkatan hari ini. Lihat [laporan finalisasi](docs/delivery/FINALIZATION-20261202.md) dan [panduan VPS](infra/deployment/VPS-FIRST-DEPLOY.md).
 
-Repository tujuan: https://github.com/Justindwinata/Transumin-cp . Source publik tidak mencakup secret, backup database, dataset privat, graf OTP, maupun cache build. Dokumen pemulihan terdahulu tetap disimpan sebagai riwayat; restore skema terkini memerlukan migrasi sampai `202612020001_monitor_restrictions` (23 migrasi).
+Repository tujuan: https://github.com/Justindwinata/Transumin-cp . Source publik tidak mencakup secret, backup database, dataset privat, graf OTP, maupun cache build. Dokumen pemulihan terdahulu tetap disimpan sebagai riwayat; restore skema terkini memerlukan migrasi sampai `202612020002_validate_hazard_evidence` (24 migrasi).
 
 **Academic theme:** TRANSUM-IN: An Adaptive Multimodal Urban Mobility Decision Support System for Flood Disruption Analysis and Journey Recovery.
 
