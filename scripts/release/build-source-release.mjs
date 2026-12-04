@@ -12,6 +12,12 @@ import { join, resolve } from 'node:path';
 
 // R6-F source release: tracked files only, allowlist-verified, checksummed.
 // Source-only package: no .env, databases, OTP graph, caches, or runtime state.
+assert.ok(
+  execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], {
+    encoding: 'utf8',
+  }).trim().length === 0,
+  'Legacy committed-only export requires a clean checkout. Use pnpm release:source to include current working-tree changes.',
+);
 const sha = execFileSync('git', ['rev-parse', 'HEAD'], {
   encoding: 'utf8',
 }).trim();

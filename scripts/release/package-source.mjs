@@ -27,10 +27,18 @@ const rootFiles = new Set([
   'prettier.config.mjs',
   '.npmrc',
   '.env.example',
+  '.node-version',
+  '.gitignore',
+  '.dockerignore',
+  'AGENTS.md',
   'README.md',
   'docker-compose.yml',
 ]);
 export function allowed(name) {
+  // Match the public GitHub handoff: source attribution stays, third-party
+  // provider artwork without distribution approval stays on the local machine.
+  if (/^apps\/web\/public\/providers\/.*\.(?:png|svg|jpe?g|webp)$/i.test(name))
+    return false;
   if (
     name
       .split('/')
@@ -55,6 +63,10 @@ export function allowed(name) {
     return false;
   return (
     rootFiles.has(name) ||
+    /^data\/(?:manifests|registry|licenses)\/.*\.(?:json|md)$/.test(name) ||
+    name === 'data/README.md' ||
+    name === 'data/fixtures/petabencana/recorded-flood-area-minimized.json' ||
+    /^\.github\/workflows\/[^/]+\.ya?ml$/.test(name) ||
     /^(?:apps\/(?:api|web)\/(?:src\/|scripts\/|public\/|[^/]+\.(?:json|mjs|ts))|packages\/shared-types\/(?:src\/|[^/]+\.(?:json|mjs|ts))|database\/|infra\/|scripts\/|docs\/)/.test(
       name,
     )
@@ -105,9 +117,10 @@ if (
       'node_modules and platform binaries',
       'build/cache output',
       'private release evidence',
+      'third-party provider artwork without distribution approval',
     ],
     requires: [
-      'Approved graph + runtime/data manifests with checksums and licenses',
+      'Approved graph and data artifacts matching bundled manifests, checksums and licenses',
       'Authorized database backup/ingestion and least-privilege grants',
       'Target-only secrets and real admin/operator accounts',
       'Linux build with locked dependencies',

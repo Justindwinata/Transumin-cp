@@ -1,5 +1,7 @@
 # TRANSUM-IN NEXUS
 
+Pemeriksaan terbaru: [penyelesaian 5 Desember 2026](docs/delivery/FINALIZATION-20261205.md). Source gate dan integrasi lokal lulus; paket handoff kini menyertakan metadata untuk validasi di mesin baru. ETA real-time dan deployment VPS tetap memerlukan sumber serta host target yang belum tersedia.
+
 Status finalisasi 2 Desember 2026: source dan pengujian lokal tersedia; rilis operasional dengan ETA real-time masih tertahan karena akses feed operator/Google Routes belum tersedia. Graf perjalanan yang terpasang memakai jadwal historis 2 Oktober 2026. Jangan menggunakan hasil tersebut sebagai ETA keberangkatan hari ini. Lihat [laporan finalisasi](docs/delivery/FINALIZATION-20261202.md) dan [panduan VPS](infra/deployment/VPS-FIRST-DEPLOY.md).
 
 Repository tujuan: https://github.com/Justindwinata/Transumin-cp . Source publik tidak mencakup secret, backup database, dataset privat, graf OTP, maupun cache build. Dokumen pemulihan terdahulu tetap disimpan sebagai riwayat; restore skema terkini memerlukan migrasi sampai `202612020002_validate_hazard_evidence` (24 migrasi).
