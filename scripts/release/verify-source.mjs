@@ -7,14 +7,19 @@ import { allowed } from './package-source.mjs';
 const archive = resolve(
   process.argv[2] ?? '.release-evidence/vps-source/transum-in-source.tar.gz',
 );
+const tarVersion = execFileSync('tar', ['--version'], { encoding: 'utf8' });
+const gnuTar = /GNU tar/.test(tarVersion);
+if (!gnuTar && !/bsdtar/.test(tarVersion))
+  throw new Error('Archive verification requires GNU tar or bsdtar');
 const read = (name) =>
   execFileSync(
     'tar',
     [
       '-xOzf',
       archive,
+      ...(gnuTar ? ['--no-wildcards'] : []),
       '--',
-      name.replace(/[?*\[]/g, (character) => `[${character}]`),
+      gnuTar ? name : name.replace(/[?*\[]/g, (character) => `[${character}]`),
     ],
     {
       maxBuffer: 64 * 1024 * 1024,

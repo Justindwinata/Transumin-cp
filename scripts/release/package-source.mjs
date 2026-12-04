@@ -143,15 +143,21 @@ if (
       JSON.stringify(manifest, null, 2) + '\n',
     );
     const archive = join(output, 'transum-in-source.tar.gz');
-    execFileSync('tar', [
-      '-czf',
-      archive,
-      '-C',
-      staging,
-      '--null',
-      '-T',
-      join(staging, 'files'),
-    ]);
+    execFileSync(
+      'tar',
+      [
+        '--no-xattrs',
+        '--no-acls',
+        '-czf',
+        archive,
+        '-C',
+        staging,
+        '--null',
+        '-T',
+        join(staging, 'files'),
+      ],
+      { env: { ...process.env, COPYFILE_DISABLE: '1' } },
+    );
     writeFileSync(
       join(output, 'SOURCE-MANIFEST.json'),
       JSON.stringify(manifest, null, 2) + '\n',
