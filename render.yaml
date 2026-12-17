@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: transumin-api-demo
+    runtime: node
+    plan: free
+    rootDir: .
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @transum-in/api build
+    startCommand: pnpm --filter @transum-in/api start
+    healthCheckPath: /health/live
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.2
+      - key: NODE_ENV
+        value: production
+      - key: API_HOST
+        value: 0.0.0.0
+      - key: API_PORT
+        value: 10000
