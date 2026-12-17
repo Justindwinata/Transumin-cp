@@ -39,6 +39,9 @@ export type JourneyPlanRequest = Readonly<{
   preference: JourneyPreference;
   allowedModes?: readonly ProductMode[];
   maximumAlternatives?: number;
+  /** Server-derived personal avoidance only; never a shared operational closure. */
+  personalExcludedRouteIds?: readonly string[];
+  personalExcludedEntityIds?: readonly string[];
 }>;
 
 export type RouterEntityReference = Readonly<{

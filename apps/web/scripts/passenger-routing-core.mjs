@@ -51,7 +51,14 @@ try {
         0,
         'Duplicate ranking controls remain',
       );
-      await page.getByText('Masukkan koordinat', { exact: true }).click();
+      await page
+        .getByRole('button', { name: 'Koordinat', exact: true })
+        .first()
+        .click();
+      await page
+        .getByRole('button', { name: 'Koordinat', exact: true })
+        .nth(1)
+        .click();
       for (const [label, value] of [
         ['Lintang titik awal', '-6.302391'],
         ['Bujur titik awal', '106.85775'],
@@ -78,14 +85,43 @@ try {
           { timeout: 120000 },
         );
         const started = Date.now();
-        if (explicit)
+        const currentStyle = page.getByRole('button', {
+          name: {
+            BALANCED: 'Seimbang',
+            FASTEST: 'Tercepat',
+            FEWEST_TRANSFERS: 'Sedikit pindah',
+            LEAST_WALKING: 'Sedikit jalan',
+          }[preference],
+          exact: true,
+        });
+        const resubmit =
+          explicit ||
+          (await currentStyle.getAttribute('aria-pressed')) === 'true';
+        if (
+          resubmit &&
+          !(await page
+            .getByRole('button', { name: 'Cari perjalanan', exact: true })
+            .isVisible())
+        )
+          await page
+            .getByRole('button', { name: 'Ubah pencarian', exact: true })
+            .click();
+        if (resubmit)
           await page
             .getByRole('button', { name: 'Cari perjalanan', exact: true })
             .click();
         else
           await page
-            .getByRole('combobox', { name: /^Urutkan berdasarkan/ })
-            .selectOption(preference);
+            .getByRole('button', {
+              name: {
+                BALANCED: 'Seimbang',
+                FASTEST: 'Tercepat',
+                FEWEST_TRANSFERS: 'Sedikit pindah',
+                LEAST_WALKING: 'Sedikit jalan',
+              }[preference],
+              exact: true,
+            })
+            .click();
         const response = await pending;
         const envelope = await response.json();
         assert.equal(
@@ -134,7 +170,7 @@ try {
         );
         const choices = page
           .getByRole('region', { name: 'Pilihan perjalanan' })
-          .getByRole('button');
+          .locator('button[data-journey-id]');
         await choices.first().waitFor();
         assert.equal(await choices.count(), rows.length);
         for (let i = 0; i < rows.length; i++) {
@@ -200,19 +236,27 @@ try {
           'FASTEST',
         ])
           await page
-            .getByRole('combobox', { name: /^Urutkan berdasarkan/ })
-            .selectOption(preference);
+            .getByRole('button', {
+              name: {
+                BALANCED: 'Seimbang',
+                FASTEST: 'Tercepat',
+                FEWEST_TRANSFERS: 'Sedikit pindah',
+                LEAST_WALKING: 'Sedikit jalan',
+              }[preference],
+              exact: true,
+            })
+            .click();
         assert.equal((await finalResponse).status(), 201);
         await page
           .getByRole('region', { name: 'Pilihan perjalanan' })
-          .getByRole('button')
+          .locator('button[data-journey-id]')
           .first()
           .waitFor();
         assert.equal(
           await page
-            .getByRole('combobox', { name: /^Urutkan berdasarkan/ })
-            .inputValue(),
-          'FASTEST',
+            .getByRole('button', { name: 'Tercepat', exact: true })
+            .getAttribute('aria-pressed'),
+          'true',
         );
         summary.rapid_preference_changes = 'PASS';
       }
@@ -289,9 +333,7 @@ try {
       const routeSources = await page
         .locator('.maplibre-frame')
         .getAttribute('data-route-source-fingerprint');
-      await page
-        .getByRole('button', { name: 'Lihat peta lebih luas', exact: true })
-        .click();
+      await page.getByRole('button', { name: 'Peta', exact: true }).click();
       await page.waitForFunction(
         () =>
           document
@@ -312,10 +354,14 @@ try {
         routeSources,
         'Expanding map changed routing data',
       );
+      if (width < 901)
+        await page.getByRole('button', { name: 'Peta', exact: true }).click();
       await page
         .getByRole('button', { name: 'Detail setiap langkah', exact: true })
         .click();
       await page.locator('.leg-list').waitFor({ state: 'visible' });
+      if (width < 901)
+        await page.getByRole('button', { name: 'Peta', exact: true }).click();
       await page
         .getByRole('button', { name: 'Ringkasan rute', exact: true })
         .click();
@@ -329,8 +375,9 @@ try {
             ?.getBoundingClientRect();
           if (!rect || !frame?.getAttribute('data-map-overview-revision'))
             return false;
-          const bottom =
-            Math.min(rect.bottom, caption?.top ?? rect.bottom) - 10;
+          // The responsive evidence caption may sit above the route. Require
+          // visible endpoints clear of it, rather than assuming a bottom caption.
+          const bottom = rect.bottom - 10;
           return ['origin', 'destination'].every((kind) => {
             const marker = frame
               .querySelector(`.map-marker.${kind}`)
@@ -342,7 +389,13 @@ try {
               x > rect.left + 10 &&
               x < rect.right - 10 &&
               y > rect.top + 10 &&
-              y < bottom
+              y < bottom &&
+              (!caption ||
+                caption.width === 0 ||
+                marker.right < caption.left ||
+                marker.left > caption.right ||
+                marker.bottom < caption.top ||
+                marker.top > caption.bottom)
             );
           });
         },
@@ -357,6 +410,9 @@ try {
           );
         assert.ok(fits, 'Map is clipped below the short desktop viewport');
       }
+      await page
+        .getByRole('button', { name: 'Ubah pencarian', exact: true })
+        .click();
       const beforeSwap = await page
         .getByRole('textbox', { name: 'Lintang titik awal', exact: true })
         .inputValue();
@@ -384,7 +440,7 @@ try {
       assert.equal(
         await page
           .getByRole('region', { name: 'Pilihan perjalanan' })
-          .getByRole('button')
+          .locator('button[data-journey-id]')
           .count(),
         0,
         'Swap kept stale route choices',
@@ -402,6 +458,9 @@ try {
         'Map/detail/swap controls changed active trip',
       );
       await page
+        .getByRole('button', { name: 'Ubah pencarian', exact: true })
+        .click();
+      await page
         .getByRole('textbox', { name: 'Lintang titik awal', exact: true })
         .fill('-6.302390');
       await page
@@ -416,7 +475,7 @@ try {
       assert.equal(
         await page
           .getByRole('region', { name: 'Pilihan perjalanan' })
-          .getByRole('button')
+          .locator('button[data-journey-id]')
           .count(),
         0,
         'Input edit retained stale draft choices',

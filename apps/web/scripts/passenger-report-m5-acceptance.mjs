@@ -122,7 +122,7 @@ async function loadDemoActivation(page) {
   assert.ok(Array.isArray(plans) && plans.length > 0, 'no alternatives');
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120_000 });
   return activateSelected(page, plan.status === 201 ? plans.length : 0);
@@ -170,7 +170,7 @@ async function loadIndependentActivation(page) {
   );
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120_000 });
   return activateSelected(page, plans.length);

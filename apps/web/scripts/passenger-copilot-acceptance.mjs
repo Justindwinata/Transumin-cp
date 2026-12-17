@@ -50,7 +50,7 @@ try {
   assert.equal(journey.routing_context.common_service_date, '2026-10-02');
   const choices = page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button');
+    .locator('button[data-journey-id]');
   await choices.first().waitFor({ timeout: 120000 });
   await choices.first().click();
   await page.locator('.leg-list').first().waitFor({ timeout: 30000 });

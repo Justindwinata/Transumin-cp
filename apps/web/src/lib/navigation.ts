@@ -783,7 +783,7 @@ function walkingGuidance(
     mode,
     title: needsReposition ? 'Reposisi diperlukan' : maneuver.instruction,
     detail: needsReposition
-      ? 'Posisi awal berada jauh di depan langkah aktif. Gunakan Manuver berikutnya untuk menyesuaikan petunjuk secara manual; jarak GPS belum dipercaya.'
+      ? 'Posisi GPS belum cocok dengan langkah aktif. Cocokkan posisi Anda dengan garis rute.'
       : trustedAlong === null
         ? 'Jarak diukur dari awal geometri rencana, bukan dari posisi perangkat Anda (perbaikan GPS belum andal).'
         : 'Jarak diukur sepanjang geometri rute dari posisi perangkat yang andal.',

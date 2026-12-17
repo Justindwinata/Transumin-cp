@@ -1,10 +1,13 @@
+import { PassengerHelp } from '../application/passenger-help.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   Body,
   Controller,
   Get,
+  Header,
   Headers,
+  Optional,
   HttpCode,
   Inject,
   Param,
@@ -36,6 +39,9 @@ export class CopilotController {
   constructor(
     @Inject(CopilotService) private readonly copilot: CopilotService,
     @Inject(CopilotAuditService) private readonly audit: CopilotAuditService,
+    @Optional()
+    @Inject(PassengerHelp)
+    private readonly help: PassengerHelp = new PassengerHelp(),
   ) {}
 
   @Post('messages')
@@ -50,6 +56,19 @@ export class CopilotController {
       body,
       passengerOwner(ownerRef),
     );
+  }
+
+  @Post('help')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async askHelp(@Body() body: { question?: unknown }) {
+    const question =
+      typeof body?.question === 'string' ? body.question.trim() : '';
+    if (!question || question.length > 400 || /[\p{Cc}\p{Cf}]/u.test(question))
+      throw new BadRequestException(
+        'Masukkan satu pertanyaan sepanjang 1–400 karakter.',
+      );
+    return { data: await this.help.answer(question) };
   }
 
   @Get('sessions/:id')

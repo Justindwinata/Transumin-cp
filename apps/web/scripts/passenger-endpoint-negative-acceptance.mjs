@@ -36,6 +36,7 @@ async function planRequest() {
   );
 }
 async function setCoordinates(origin, destination) {
+  await page.keyboard.press('Escape');
   await page
     .getByRole('button', { name: 'Koordinat', exact: true })
     .first()
@@ -85,7 +86,7 @@ try {
   await page.goto(web, { waitUntil: 'domcontentloaded' });
   await page
     .getByRole('alert')
-    .filter({ hasText: 'SIMULATED config failure' })
+    .filter({ hasText: 'Layanan belum dapat memproses permintaan' })
     .waitFor();
   configRetryAllowed = true;
   const callsBeforeReload = configCalls;
@@ -152,18 +153,24 @@ try {
     name: /Peta rute terpilih/,
   });
   await map.waitFor();
-  await page
-    .getByText(/Choose origin and destination/, { exact: false })
-    .waitFor();
+  await page.getByText(/Pilih titik awal di peta/, { exact: false }).waitFor();
   const canvas = map.locator('.maplibregl-canvas');
   await canvas.waitFor();
+  await page
+    .locator('.map-loading')
+    .waitFor({ state: 'hidden', timeout: 60000 });
   const bounds = await canvas.boundingBox();
   assert.ok(bounds?.width && bounds.height, 'map canvas has no layout');
   await page.mouse.click(
     bounds.x + bounds.width * 0.45,
     bounds.y + bounds.height * 0.52,
   );
-  await page.getByText(/Origin pin selected on map/).waitFor();
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-pin-origin]')
+        ?.getAttribute('data-pin-origin') !== 'none',
+  );
   const pin = page.locator('.maplibre-marker.private-pin.origin');
   await pin.waitFor();
   assert.notEqual(await map.getAttribute('data-pin-origin'), 'none');
@@ -172,6 +179,12 @@ try {
     1,
     'place not cleared on switch to pin',
   );
+  const collapseSearch = page.getByRole('button', {
+    name: 'Ringkas',
+    exact: true,
+  });
+  if (await collapseSearch.isVisible()) await collapseSearch.click();
+  await pin.click({ trial: true });
   const beforeDrag = await map.getAttribute('data-pin-origin');
   const box = await pin.boundingBox();
   assert.ok(box, 'pin has no layout');
@@ -189,6 +202,14 @@ try {
     afterDrag && afterDrag !== 'none' && afterDrag !== beforeDrag,
     'pin drag did not move pin',
   );
+  if (
+    await page
+      .getByRole('button', { name: 'Ubah pencarian', exact: true })
+      .isVisible()
+  )
+    await page
+      .getByRole('button', { name: 'Ubah pencarian', exact: true })
+      .click();
   await page
     .getByRole('button', { name: 'Koordinat', exact: true })
     .first()
@@ -211,11 +232,11 @@ try {
     .first()
     .click();
   await from.fill('none');
-  await page.getByText(/No matching place\./).waitFor();
+  await page.getByText(/Tempat belum ditemukan\./).waitFor();
   assert.equal(await page.locator('.place-options').count(), 0);
   await from.fill('North');
   await page.getByRole('option', { name: /North Station SAMPLE/ }).waitFor();
-  assert.equal(await page.getByText(/No matching place\./).count(), 0);
+  assert.equal(await page.getByText(/Tempat belum ditemukan\./).count(), 0);
   mark('empty place results and recovery');
 
   // Rapid stale query race: the older slower "old" fixture resolves after the
@@ -238,7 +259,7 @@ try {
   await submit();
   await page
     .getByRole('alert')
-    .filter({ hasText: 'valid latitude and longitude' })
+    .filter({ hasText: 'lintang dan bujur yang valid' })
     .waitFor();
   assert.equal(
     await page.getByRole('button', { name: 'Cari perjalanan' }).isDisabled(),
@@ -253,7 +274,7 @@ try {
   await submit();
   await page
     .getByRole('alert')
-    .filter({ hasText: 'valid latitude and longitude' })
+    .filter({ hasText: 'lintang dan bujur yang valid' })
     .waitFor();
   await page.getByLabel('Lintang titik awal').fill('-6.2');
   await page.getByLabel('Lintang tujuan').fill('-6.2');
@@ -290,9 +311,7 @@ try {
     .getByRole('button', { name: 'Lokasi saya', exact: true })
     .first()
     .click();
-  await page
-    .getByText(/Fresh accurate device location ready/)
-    .waitFor({ timeout: 10_000 });
+  await page.getByText(/Lokasi siap digunakan\./).waitFor({ timeout: 10_000 });
   await page
     .getByRole('button', { name: 'Koordinat', exact: true })
     .first()
@@ -337,7 +356,12 @@ try {
     assert.equal((await first).status(), status);
     await page
       .getByRole('alert')
-      .filter({ hasText: `SIMULATED HTTP ${status}` })
+      .filter({
+        hasText:
+          status >= 500
+            ? 'Layanan belum dapat memproses permintaan'
+            : `SIMULATED HTTP ${status}`,
+      })
       .waitFor();
     const retry = page.waitForResponse(
       (response) =>
@@ -348,7 +372,7 @@ try {
     assert.equal((await retry).status(), 201);
     await page
       .getByRole('status')
-      .filter({ hasText: 'No journey was found' })
+      .filter({ hasText: 'Rute belum ditemukan. Coba waktu berangkat atau tujuan lain.' })
       .waitFor();
     assert.equal(
       injected,

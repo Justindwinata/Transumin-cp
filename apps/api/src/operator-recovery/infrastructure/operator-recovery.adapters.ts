@@ -241,6 +241,46 @@ export class DeterministicOperatorRecoveryAdapter implements OperatorRecoveryPor
     @Inject(DATABASE) private readonly database: Kysely<FoundationDatabase>,
   ) {}
 
+  async catalog(snapshotId: string, routeId?: string) {
+    const routes = await sql<{ id: string; code: string; name: string }>`
+      select r.id, coalesce(nullif(r.short_name, ''), r.external_id) as code,
+        coalesce(r.long_name, '') as name
+      from twin.network_snapshot s join transit.route r
+        on r.dataset_version_id=s.transit_dataset_version_id
+      where s.id=${snapshotId}::uuid and s.status='FINALIZED' and r.active
+        and r.mode in ('TRANSJAKARTA', 'GTFS_ROUTE_TYPE_3')
+        and (${routeId ?? null}::uuid is null or r.id=${routeId ?? null}::uuid)
+        and exists (select 1 from transit.transit_segment t where t.route_id=r.id)
+      order by code, r.id
+      limit 501
+    `.execute(this.database);
+    const segments =
+      routeId && routes.rows.length
+        ? (
+            await sql<{
+              id: string;
+              mobility_entity_id: string;
+              direction: number;
+              from: string;
+              to: string;
+            }>`
+          select t.id, t.mobility_entity_id, t.direction_id as direction, a.name as "from", b.name as "to"
+          from transit.transit_segment t
+          join transit.stop a on a.id=t.from_stop_id
+          join transit.stop b on b.id=t.to_stop_id
+          where t.route_id=${routeId}::uuid
+          order by t.direction_id, a.name, b.name, t.id
+          limit 2001
+        `.execute(this.database)
+          ).rows
+        : [];
+    return {
+      routes: routes.rows.slice(0, 500),
+      segments: segments.slice(0, 2000),
+      truncated: routes.rows.length > 500 || segments.length > 2000,
+    };
+  }
+
   private async directionSegments(
     routeId: string,
     direction: number,

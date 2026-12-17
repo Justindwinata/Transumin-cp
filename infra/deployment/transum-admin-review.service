@@ -1,0 +1,45 @@
+# Linux staging template. Provision the separate service account and database role first.
+[Unit]
+Description=TRANSUM-IN loopback admin report review
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=transum-admin-review
+Group=transum-admin-review
+WorkingDirectory=/srv/transum-in/current/apps/api
+EnvironmentFile=/etc/transum-in/admin-review.env
+Environment=NODE_ENV=production APP_ENV=production API_HOST=127.0.0.1 API_PORT=3005 CONTROLLED_REVIEW_ENABLED=false ADMIN_FIELD_REVIEW_ENABLED=true
+ExecStart=/usr/bin/node dist/main.js
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=30s
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CPUQuota=100%
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=128
+LimitNOFILE=4096
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=transum-admin-review
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=200
+
+[Install]
+WantedBy=multi-user.target

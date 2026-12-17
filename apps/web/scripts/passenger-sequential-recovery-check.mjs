@@ -106,7 +106,10 @@ export async function runSequentialRecoveryCheck({
   }
   mark(3, `different-route-target-selected segment=${target.sequence}`);
 
-  await page.getByRole('button', { name: 'Gangguan', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Perjalanan Aktif', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Ada masalah', exact: true }).click();
   const select = page.locator('#report-target');
   await select.waitFor();
   const optionExists = await select
@@ -215,7 +218,9 @@ export async function runSequentialRecoveryCheck({
   const acceptance = await acceptedResponse;
   assert.ok([200, 201].includes(acceptance.status()));
   await page
-    .getByText('Recovery diterima. Rute aktif mengikuti rute pengganti.')
+    .getByRole('region', { name: 'Rute pengganti', exact: true })
+    .getByRole('status')
+    .filter({ hasText: /^Rute pengganti diterima/ })
     .waitFor({ timeout: 120000 });
   mark(9, 'second-recovery-accepted');
 

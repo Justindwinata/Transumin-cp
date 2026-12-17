@@ -39,3 +39,4 @@ __MACOSX/
 
 # Generated, version/checksum manifested MapLibre worker modules
 apps/web/public/vendor/maplibre/
+.playwright-cli/

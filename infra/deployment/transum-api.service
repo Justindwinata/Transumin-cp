@@ -11,7 +11,7 @@ User=transum-api
 Group=transum-api
 WorkingDirectory=/srv/transum-in/current/apps/api
 EnvironmentFile=/etc/transum-in/api.env
-Environment=NODE_ENV=production APP_ENV=production API_HOST=127.0.0.1 API_PORT=3001 CONTROLLED_REVIEW_ENABLED=false
+Environment=NODE_ENV=production APP_ENV=production API_HOST=127.0.0.1 API_PORT=3001 CONTROLLED_REVIEW_ENABLED=false ADMIN_FIELD_REVIEW_ENABLED=false
 ExecStart=/usr/bin/node dist/main.js
 Restart=on-failure
 RestartSec=10s

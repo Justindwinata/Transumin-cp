@@ -1,0 +1,5 @@
+Types: deb
+URIs: https://apt-archive.postgresql.org/pub/repos/apt
+Suites: bookworm-pgdg-archive
+Components: main
+Signed-By: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc

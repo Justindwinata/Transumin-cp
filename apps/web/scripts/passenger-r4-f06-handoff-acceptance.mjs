@@ -39,14 +39,11 @@ try {
   });
   const page = await ctx.newPage();
   await page.goto(webUrl, { waitUntil: 'domcontentloaded' });
-  await page
-    .getByText('Status layanan & contoh perjalanan', { exact: true })
-    .click();
   await page.getByRole('button', { name: /Muat contoh perjalanan/ }).waitFor();
   await page.getByRole('button', { name: /Muat contoh perjalanan/ }).click();
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120000 });
   await page.getByRole('button', { name: 'Mulai Perjalanan' }).click();

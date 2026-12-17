@@ -68,7 +68,7 @@ test('passenger config includes request IDs and prevents caching', () => {
   assert.match(source, /'cache-control': 'no-store'/);
 });
 
-test('copilot drawer defaults recovery question when recovery context present', () => {
+test('passenger UI removes explanation feature while retained copilot preserves provenance', () => {
   const source = readFileSync(
     new URL('../components/copilot-drawer.tsx', import.meta.url),
     'utf8',
@@ -79,10 +79,7 @@ test('copilot drawer defaults recovery question when recovery context present', 
     new URL('../app/passenger-app.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(appSource, /CopilotDrawer/);
-  assert.match(appSource, /key=\{\s*recovery\?\.recovery_id\s*/s);
-  assert.match(appSource, /journeyId=\{\s*recovery/);
-  assert.match(appSource, /recoveryId=\{\s*recovery/);
+  assert.doesNotMatch(appSource, /CopilotDrawer|optional-copilot|ranking-note/);
   // provenance comes from server, not hardcoded SCHEDULED claim
   assert.match(source, /Sumber data:.*evidence_type/s);
   assert.doesNotMatch(

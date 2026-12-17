@@ -64,11 +64,11 @@ async function loadAndActivate(page) {
   );
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120_000 });
   assert.ok(
-    await page.getByText('Uji lokal dengan jadwal historis').count(),
+    await page.getByText('Mode uji · jadwal historis 2 Oktober 2026').count(),
     'Presentation scenario evidence label missing.',
   );
   assert.ok(
@@ -89,8 +89,7 @@ async function loadAndActivate(page) {
     .getByRole('heading', { name: 'Perjalanan aktif Anda' })
     .waitFor({ timeout: 30_000 });
   await page
-    .getByText(/Progress is manual/)
-    .first()
+    .getByRole('button', { name: 'Lanjutkan Perjalanan', exact: true })
     .waitFor();
   await page.getByText('Lokasi perangkat (opsional)').click();
   assert.equal(
@@ -125,15 +124,15 @@ async function requestLocation(page) {
     .filter({ hasText: 'Izin lokasi ditolak' })
     .waitFor({ timeout: 15_000 });
   assert.match(
-    await page.locator('.progress-actions').innerText(),
-    /0 of \d+ parts complete/,
+    await page.locator('.journey-progress-status').innerText(),
+    /0 dari \d+ tahap selesai/,
     'Denied GPS caused automatic progress or boarding.',
   );
 }
 
 async function advanceManually(page, active) {
-  const before = await page.locator('.progress-actions').innerText();
-  assert.match(before, /0 of \d+ parts complete/);
+  const before = await page.locator('.journey-progress-status').innerText();
+  assert.match(before, /0 dari \d+ tahap selesai/);
   const leg = active.segments[0];
   async function mutate(button, suffix, method) {
     const pending = page.waitForResponse(
@@ -163,10 +162,10 @@ async function advanceManually(page, active) {
     'PATCH',
   );
   assert.equal(progressed.progress.completed_segment_count, 1);
-  await page.getByText(/1 of \d+ parts complete/).waitFor();
+  await page.getByText(/1 dari \d+ tahap selesai/).waitFor();
   assert.match(
-    await page.locator('.progress-actions').innerText(),
-    /Progress is manual/,
+    await page.locator('.journey-progress-status').innerText(),
+    /1 dari \d+ tahap selesai/,
   );
 }
 

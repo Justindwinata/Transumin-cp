@@ -31,15 +31,6 @@ import {
 const repositoryRoot = fileURLToPath(
   new URL('../../../../../', import.meta.url),
 );
-const routerManifestPath = path.join(
-  repositoryRoot,
-  'data/manifests/PHASE-4B-A-ROUTER-INPUT.json',
-);
-const runtimeManifestPath = path.join(
-  repositoryRoot,
-  'data/manifests/PHASE-4B-A-OTP-RUNTIME.json',
-);
-
 type OtpStop = Readonly<{
   gtfsId: string;
   name: string;
@@ -101,10 +92,13 @@ type RouterManifest = Readonly<{
   snapshotId: string;
   timezone: 'Asia/Jakarta';
   serviceDates: readonly { representativeDate: string }[];
+  serviceWindow?: Readonly<{ start: string; end: string }>;
+  transitDatasetVersionId?: string;
 }>;
 type RuntimeManifest = Readonly<{
   otp: { version: string };
   graph: { sha256: string };
+  routerInputSha256?: string;
 }>;
 
 const planQuery = `
@@ -159,15 +153,40 @@ export class OtpJourneyRoutingAdapter implements JourneyRoutingPort {
   >();
   private readonly endpoint =
     process.env.OTP_URL ?? 'http://127.0.0.1:8080/otp/gtfs/v1';
+  private readonly routerManifestBytes = readFileSync(
+    path.resolve(
+      repositoryRoot,
+      process.env.OTP_ROUTER_INPUT_MANIFEST ??
+        'data/manifests/PHASE-4B-A-ROUTER-INPUT.json',
+    ),
+  );
   private readonly routerManifest = JSON.parse(
-    readFileSync(routerManifestPath, 'utf8'),
+    this.routerManifestBytes.toString('utf8'),
   ) as RouterManifest;
   private readonly runtimeManifest = JSON.parse(
-    readFileSync(runtimeManifestPath, 'utf8'),
+    readFileSync(
+      path.resolve(
+        repositoryRoot,
+        process.env.OTP_ROUTER_RUNTIME_MANIFEST ??
+          'data/manifests/PHASE-4B-A-OTP-RUNTIME.json',
+      ),
+      'utf8',
+    ),
   ) as RuntimeManifest;
   private readonly manifestSha256 = createHash('sha256')
-    .update(readFileSync(routerManifestPath))
+    .update(this.routerManifestBytes)
     .digest('hex');
+
+  constructor() {
+    if (
+      this.routerManifest.serviceWindow &&
+      (this.runtimeManifest.routerInputSha256 !== this.manifestSha256 ||
+        !this.routerManifest.transitDatasetVersionId)
+    )
+      throw new Error(
+        'Current OTP profile requires matching input, graph and transit dataset manifests.',
+      );
+  }
 
   async planJourney(
     request: RouterPlanRequest,
@@ -208,24 +227,29 @@ export class OtpJourneyRoutingAdapter implements JourneyRoutingPort {
           day: '2-digit',
         }).format(departure)
       : '';
-    if (
-      transitEnabled &&
-      !this.routerManifest.serviceDates.some(
-        (entry) => entry.representativeDate === serviceDate,
-      )
-    )
+    const window = this.routerManifest.serviceWindow;
+    const dateSupported = window
+      ? serviceDate >= window.start && serviceDate <= window.end
+      : this.routerManifest.serviceDates.some(
+          (entry) => entry.representativeDate === serviceDate,
+        );
+    if (transitEnabled && !dateSupported)
       throw new JourneyRoutingError(
         'INVALID_TIME',
-        'Requested time is outside the manifested service dates. Choose a supported historical service date.',
-        {
-          supportedServiceDates: [
-            ...new Set(
-              this.routerManifest.serviceDates.map(
-                (entry) => entry.representativeDate,
-              ),
-            ),
-          ],
-        },
+        window
+          ? 'Choose a date within the supported service window.'
+          : 'Choose a supported historical service date.',
+        window
+          ? { serviceWindow: window }
+          : {
+              supportedServiceDates: [
+                ...new Set(
+                  this.routerManifest.serviceDates.map(
+                    (entry) => entry.representativeDate,
+                  ),
+                ),
+              ],
+            },
       );
     const variables = {
       origin: {
@@ -350,14 +374,62 @@ export class OtpJourneyRoutingAdapter implements JourneyRoutingPort {
           networkSnapshotHash: 'pending-state-validation',
           mobilityProjectionVersion: 'pending-state-validation',
           plannedAt: new Date().toISOString(),
-          commonServiceDate:
-            this.routerManifest.serviceDates[0]?.representativeDate ?? '',
+          commonServiceDate: window
+            ? serviceDate
+            : (this.routerManifest.serviceDates[0]?.representativeDate ?? ''),
           timezone: this.routerManifest.timezone,
           attemptCount: request.attempt,
           excludedRouteIds: request.excludedRouteIds,
         },
       };
     });
+  }
+
+  async estimateRoadTransfer(
+    origin: RouterPlanRequest['origin'],
+    destination: RouterPlanRequest['destination'],
+    departureAt: string,
+  ) {
+    const response = await this.query<{
+      planConnection: {
+        edges: {
+          node: {
+            duration: number;
+            legs: { mode: string; distance: number }[];
+          };
+        }[];
+      };
+    }>(
+      `
+      query RoadTransfer($origin:PlanLabeledLocationInput!,$destination:PlanLabeledLocationInput!,$dateTime:PlanDateTimeInput!){
+        planConnection(origin:$origin,destination:$destination,dateTime:$dateTime,modes:{direct:[CAR],directOnly:true},first:1){edges{node{duration legs{mode distance}}}}
+      }`,
+      {
+        origin: { location: { coordinate: origin } },
+        destination: { location: { coordinate: destination } },
+        dateTime: { earliestDeparture: departureAt },
+      },
+    );
+    const option = response.planConnection.edges[0]?.node;
+    if (
+      !option ||
+      !Number.isFinite(option.duration) ||
+      option.duration <= 0 ||
+      !option.legs.length ||
+      option.legs.some(
+        (leg) =>
+          leg.mode !== 'CAR' ||
+          !Number.isFinite(leg.distance) ||
+          leg.distance < 0,
+      )
+    )
+      return null;
+    return {
+      durationSeconds: option.duration,
+      distanceMeters: option.legs.reduce((sum, leg) => sum + leg.distance, 0),
+      graphSha256: this.runtimeManifest.graph.sha256,
+      evidenceType: 'ESTIMATED' as const,
+    };
   }
 
   async routerHealth(): Promise<RouterHealth> {
@@ -370,6 +442,7 @@ export class OtpJourneyRoutingAdapter implements JourneyRoutingPort {
         version: this.runtimeManifest.otp.version,
         checkedAt: new Date().toISOString(),
         latencyMilliseconds: round(performance.now() - started),
+        serviceWindow: this.routerManifest.serviceWindow,
       };
     } catch {
       return {
@@ -378,6 +451,7 @@ export class OtpJourneyRoutingAdapter implements JourneyRoutingPort {
         version: this.runtimeManifest.otp.version,
         checkedAt: new Date().toISOString(),
         latencyMilliseconds: round(performance.now() - started),
+        serviceWindow: this.routerManifest.serviceWindow,
       };
     }
   }
@@ -390,6 +464,7 @@ export class OtpJourneyRoutingAdapter implements JourneyRoutingPort {
       commonServiceDate:
         this.routerManifest.serviceDates[0]?.representativeDate ?? '',
       timezone: this.routerManifest.timezone,
+      transitDatasetVersionId: this.routerManifest.transitDatasetVersionId,
     } as const;
   }
 

@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { sql, type Kysely } from 'kysely';
 
 import {
@@ -393,6 +397,12 @@ export class DisruptionIntelligenceService {
         values (${id}::uuid, ${input.name}, ${input.description ?? ''}, 'READY')
       `.execute(transaction);
       for (const [sequence, action] of input.actions.entries()) {
+        const entity = await sql`select id from twin.mobility_entity
+          where id=${action.mobilityEntityId}::uuid`.execute(transaction);
+        if (!entity.rows.length)
+          throw new UnprocessableEntityException(
+            'Ruas tidak ditemukan. Pilih ruas dari katalog jaringan.',
+          );
         if (
           action.actionType === 'SET_AVAILABILITY' &&
           action.availability === undefined
@@ -470,6 +480,25 @@ export class DisruptionIntelligenceService {
       return runView(existing);
     }
     const runId = randomUUID();
+    const actions = await this.loadActions(input.scenarioId);
+    if (!actions.length)
+      throw new UnprocessableEntityException(
+        'Skenario tidak memiliki aksi yang dapat dijalankan.',
+      );
+    const membership = await sql`
+      select 1 from twin.network_snapshot s
+      where s.id=${input.snapshotId}::uuid and s.status='FINALIZED'
+        and not exists (
+          select 1 from unnest(${actions.map((action) => action.mobilityEntityId)}::uuid[]) e(id)
+          where not exists (select 1 from twin.network_snapshot_state n where n.snapshot_id=s.id and n.mobility_entity_id=e.id)
+            and not exists (select 1 from transit.transit_segment t where t.dataset_version_id=s.transit_dataset_version_id and t.mobility_entity_id=e.id)
+            and not exists (select 1 from spatial.walking_edge w where w.dataset_version_id=s.spatial_dataset_version_id and w.mobility_entity_id=e.id)
+        )
+    `.execute(this.database);
+    if (!membership.rows.length)
+      throw new UnprocessableEntityException(
+        'Snapshot belum final atau ruas skenario tidak termasuk dalam snapshot tersebut.',
+      );
     await sql`
       insert into simulation.run (
         id, scenario_id, network_snapshot_id, status, idempotency_key,
@@ -486,7 +515,6 @@ export class DisruptionIntelligenceService {
       await sql`update simulation.run set status='RUNNING', started_at=now() where id=${runId}::uuid`.execute(
         this.database,
       );
-      const actions = await this.loadActions(input.scenarioId);
       const entityIds = actions.map((action) => action.mobilityEntityId);
       let baseStateRows: Array<{
         entityId: string;

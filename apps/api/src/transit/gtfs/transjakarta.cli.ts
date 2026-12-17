@@ -10,6 +10,7 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { stableUuid } from '../../spatial/domain/spatial-identity.js';
 import { readGtfsArchive } from './gtfs-archive.js';
 import { getCanonicalCounts, ingestGtfsFeed } from './gtfs-ingestor.js';
 import { normalizeGtfsFeed } from './gtfs-normalizer.js';
@@ -125,7 +126,10 @@ async function loadManifest(
   registry: TransJakartaRegistry,
 ): Promise<TransJakartaManifest> {
   const record = await readJson<ManifestRecord>(
-    path.join(repositoryRoot, registry.currentManifest),
+    path.resolve(
+      repositoryRoot,
+      process.env.TRANSJAKARTA_DATASET_MANIFEST ?? registry.currentManifest,
+    ),
   );
   return {
     schemaVersion: 1,
@@ -179,7 +183,10 @@ async function loadAndValidateSnapshot(
   if (registry.sourceId !== manifest.datasetSourceId) {
     throw new Error('Registry source ID does not match the snapshot manifest');
   }
-  const archivePath = path.join(repositoryRoot, manifest.snapshot.rawPathRef);
+  const archivePath = path.resolve(
+    repositoryRoot,
+    manifest.snapshot.rawPathRef,
+  );
   const archiveStat = await stat(archivePath);
   if (archiveStat.size !== manifest.snapshot.bytes) {
     throw new Error(
@@ -209,7 +216,10 @@ async function parsedSnapshot(
   registry: TransJakartaRegistry,
   manifest: TransJakartaManifest,
 ) {
-  const archivePath = path.join(repositoryRoot, manifest.snapshot.rawPathRef);
+  const archivePath = path.resolve(
+    repositoryRoot,
+    manifest.snapshot.rawPathRef,
+  );
   const checksum = await sha256(archivePath);
   if (checksum !== manifest.snapshot.sha256) {
     throw new Error('Raw snapshot SHA-256 does not match the tracked manifest');
@@ -228,7 +238,10 @@ async function parsedSnapshot(
   return parsed;
 }
 
-async function fetchSnapshot(registry: TransJakartaRegistry): Promise<void> {
+async function fetchSnapshot(
+  registry: TransJakartaRegistry,
+  output?: string,
+): Promise<void> {
   const response = await fetch(registry.officialDownloadUrl, {
     redirect: 'follow',
     signal: AbortSignal.timeout(180_000),
@@ -298,6 +311,60 @@ async function fetchSnapshot(registry: TransJakartaRegistry): Promise<void> {
       currentManifest?.snapshot.sha256 === checksum &&
       currentManifest.snapshot.rawPathRef ===
         path.relative(repositoryRoot, targetPath);
+    if (output) {
+      if (response.status !== 200)
+        throw new Error('Expected HTTP 200 for a complete GTFS snapshot');
+      const { report } = validateGtfsArchive(await readGtfsArchive(targetPath));
+      if (report.status === 'INVALID')
+        throw new Error(
+          'The downloaded official GTFS failed internal validation',
+        );
+      const reportPath = `${output}.quality.json`;
+      const checksum = await sha256(targetPath);
+      const record: ManifestRecord = {
+        dataset_source_id: registry.sourceId,
+        dataset_version_id:
+          tracked && currentManifest
+            ? currentManifest.datasetVersionId
+            : stableUuid(registry.sourceId, checksum),
+        source_key: registry.sourceKey,
+        version_label:
+          tracked && currentManifest
+            ? currentManifest.versionLabel
+            : `official-${checksum.slice(0, 12)}`,
+        retrieved_at:
+          tracked && currentManifest
+            ? currentManifest.snapshot.retrievedAt
+            : retrievedAt,
+        effective_from: report.metrics.minServiceDate,
+        effective_to: report.metrics.maxServiceDate,
+        checksum_sha256: checksum,
+        raw_path_ref: path.relative(repositoryRoot, targetPath),
+        validation_status: report.status,
+        validation_report_ref: reportPath,
+        publication_page: registry.publicationPage,
+        requested_download_url: registry.officialDownloadUrl,
+        resolved_download_url: response.url,
+        http_status: response.status,
+        content_type: contentType,
+        archive_filename: path.basename(targetPath),
+        archive_bytes: bytes.length,
+        validator: report.validator,
+        external_validator_status: 'NOT_VERIFIED',
+        external_validator_note:
+          'Internal deterministic GTFS validation was executed.',
+      };
+      await writeFile(
+        path.resolve(repositoryRoot, reportPath),
+        `${JSON.stringify(report, null, 2)}\n`,
+        { flag: 'wx' },
+      );
+      await writeFile(
+        path.resolve(repositoryRoot, output),
+        `${JSON.stringify(record, null, 2)}\n`,
+        { flag: 'wx' },
+      );
+    }
     process.stdout.write(
       `${JSON.stringify(
         {
@@ -332,7 +399,7 @@ async function validateSnapshot(
   manifest: TransJakartaManifest,
 ): Promise<void> {
   const report = await loadAndValidateSnapshot(registry, manifest);
-  const reportPath = path.join(
+  const reportPath = path.resolve(
     repositoryRoot,
     manifest.validation.qualityReportPath,
   );
@@ -357,7 +424,12 @@ async function ingestSnapshot(
 ): Promise<void> {
   const parsed = await parsedSnapshot(registry, manifest);
   const feed = normalizeGtfsFeed(parsed, manifest);
-  const result = await ingestGtfsFeed(registry, manifest, feed);
+  const result = await ingestGtfsFeed(
+    registry,
+    manifest,
+    feed,
+    Boolean(process.env.TRANSJAKARTA_DATASET_MANIFEST),
+  );
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 
@@ -368,14 +440,19 @@ async function verifySnapshot(
   const parsed = await parsedSnapshot(registry, manifest);
   const feed = normalizeGtfsFeed(parsed, manifest);
   const trackedReport = await readJson<GtfsValidationReport>(
-    path.join(repositoryRoot, manifest.validation.qualityReportPath),
+    path.resolve(repositoryRoot, manifest.validation.qualityReportPath),
   );
   if (JSON.stringify(trackedReport) !== JSON.stringify(parsed.report)) {
     throw new Error(
       'Tracked quality report does not match deterministic validation output',
     );
   }
-  const idempotency = await ingestGtfsFeed(registry, manifest, feed);
+  const idempotency = await ingestGtfsFeed(
+    registry,
+    manifest,
+    feed,
+    Boolean(process.env.TRANSJAKARTA_DATASET_MANIFEST),
+  );
   if (idempotency.status !== 'ALREADY_IMPORTED') {
     throw new Error('Verification expected an already-imported snapshot');
   }
@@ -430,19 +507,25 @@ async function main(): Promise<void> {
   const command = parseCommand(process.argv[2]);
   const registry = await loadRegistry();
   if (command === 'fetch') {
-    await fetchSnapshot(registry);
+    await fetchSnapshot(registry, process.argv[3]);
     return;
   }
   const manifest = await loadManifest(registry);
+  const ingestRegistry = process.env.TRANSJAKARTA_DATASET_MANIFEST
+    ? {
+        ...registry,
+        currentManifest: process.env.TRANSJAKARTA_DATASET_MANIFEST,
+      }
+    : registry;
   if (command === 'validate') {
     await validateSnapshot(registry, manifest);
     return;
   }
   if (command === 'ingest') {
-    await ingestSnapshot(registry, manifest);
+    await ingestSnapshot(ingestRegistry, manifest);
     return;
   }
-  await verifySnapshot(registry, manifest);
+  await verifySnapshot(ingestRegistry, manifest);
 }
 
 void main().catch((error: unknown) => {

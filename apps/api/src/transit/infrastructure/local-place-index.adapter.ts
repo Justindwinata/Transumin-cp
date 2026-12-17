@@ -12,8 +12,20 @@ type LocalEntry = {
   latitude: number;
   longitude: number;
 };
+type IndexedEntry = { place: LocalEntry; phrase: string; words: string[] };
+
+export function normalizePlaceQuery(value: string): string {
+  return value
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/\p{M}+/gu, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/\b(sma|smp|smk|sd)n\b/g, '$1 negeri')
+    .replace(/\bmall\b/g, 'mal')
+    .trim();
+}
 export const LOCAL_PLACE_WARNING =
-  'Local OSM address/POI index may be unavailable; coverage is sparse, historical and unverified. Empty local results do not prove absence; use map pin. © OpenStreetMap contributors https://www.openstreetmap.org/copyright';
+  'OpenStreetMap address and place coverage depends on the dated source snapshot. © OpenStreetMap contributors https://www.openstreetmap.org/copyright';
 
 const SOURCE_ORDER: Record<string, number> = {
   OFFICIAL_TRANSJAKARTA_GTFS: 0,
@@ -70,7 +82,7 @@ export function comparePlaces(
 export class LocalPlaceIndexAdapter {
   private loaded?: Promise<{
     datasetVersionId: string;
-    entries: LocalEntry[];
+    entries: IndexedEntry[];
   } | null>;
 
   async search(
@@ -81,20 +93,36 @@ export class LocalPlaceIndexAdapter {
     this.loaded ??= this.load();
     const index = await this.loaded;
     if (!index || index.datasetVersionId !== datasetVersionId) return [];
-    const q = query.toLowerCase();
-    return index.entries
-      .filter((p) => p.name.toLowerCase().includes(q))
+    const q = normalizePlaceQuery(query);
+    if (!q) return [];
+    const words = q.split(' ');
+    const includesWord = (p: IndexedEntry, word: string) =>
+      p.words.some((candidate) =>
+        /^\d+$/.test(word) ? candidate === word : candidate.startsWith(word),
+      );
+    const exact = index.entries.filter(
+      (p) =>
+        p.phrase.includes(q) ||
+        (words.length > 1 && words.every((word) => includesWord(p, word))),
+    );
+    const results =
+      exact.length || words.length < 3
+        ? exact
+        : index.entries.filter((p) => {
+            const missing = words.filter((word) => !includesWord(p, word));
+            return missing.length === 1 && !/^\d+$/.test(missing[0] ?? '');
+          });
+    return results
       .sort(
         (a, b) =>
-          Number(b.name.toLowerCase() === q) -
-            Number(a.name.toLowerCase() === q) ||
-          Number(b.name.toLowerCase().startsWith(q)) -
-            Number(a.name.toLowerCase().startsWith(q)) ||
-          a.name.localeCompare(b.name) ||
-          a.externalId.localeCompare(b.externalId),
+          Number(b.phrase === q) - Number(a.phrase === q) ||
+          Number(b.phrase.startsWith(q)) - Number(a.phrase.startsWith(q)) ||
+          Number(b.phrase.includes(q)) - Number(a.phrase.includes(q)) ||
+          a.place.name.localeCompare(b.place.name) ||
+          a.place.externalId.localeCompare(b.place.externalId),
       )
       .slice(0, limit)
-      .map((p) => ({
+      .map(({ place: p }) => ({
         ...p,
         placeId: stableUuid(
           'local-osm-place',
@@ -108,23 +136,37 @@ export class LocalPlaceIndexAdapter {
 
   private async load(): Promise<{
     datasetVersionId: string;
-    entries: LocalEntry[];
+    entries: IndexedEntry[];
   } | null> {
-    try {
-      let root = process.cwd();
-      while (true) {
-        try {
-          await readFile(resolve(root, 'pnpm-workspace.yaml'));
-          break;
-        } catch {
-          const parent = dirname(root);
-          if (parent === root) return null;
-          root = parent;
-        }
+    let root = process.cwd();
+    while (true) {
+      try {
+        await stat(resolve(root, 'pnpm-workspace.yaml'));
+        break;
+      } catch {
+        const parent = dirname(root);
+        if (parent === root) return null;
+        root = parent;
       }
+    }
+    return (
+      (await this.loadIndex(
+        root,
+        'JABODETABEK-PLACE-INDEX',
+        'jabodetabek-places',
+      )) ?? this.loadIndex(root, 'LOCAL-PLACE-INDEX', 'local-places')
+    );
+  }
+
+  private async loadIndex(
+    root: string,
+    manifestName: string,
+    fileName: string,
+  ) {
+    try {
       const manifest = JSON.parse(
         await readFile(
-          resolve(root, 'data/manifests/LOCAL-PLACE-INDEX.json'),
+          resolve(root, 'data/manifests', `${manifestName}.json`),
           'utf8',
         ),
       ) as {
@@ -132,8 +174,8 @@ export class LocalPlaceIndexAdapter {
         dataset_version_id: string;
         envelope: { west: number; east: number; south: number; north: number };
       };
-      const indexPath = resolve(root, '.local/geocoder/local-places.json');
-      if ((await stat(indexPath)).size > 8 * 1024 * 1024) return null;
+      const indexPath = resolve(root, '.local/geocoder', `${fileName}.json`);
+      if ((await stat(indexPath)).size > 32 * 1024 * 1024) return null;
       const bytes = await readFile(indexPath);
       if (
         createHash('sha256').update(bytes).digest('hex') !==
@@ -150,11 +192,11 @@ export class LocalPlaceIndexAdapter {
         index.version !== 1 ||
         index.datasetVersionId !== manifest.dataset_version_id ||
         !Array.isArray(index.entries) ||
-        index.entries.length > 10000 ||
+        index.entries.length > 200000 ||
         index.entries.some(
           (p) =>
             !p ||
-            !/^osm:n\d+$/.test(p.externalId) ||
+            !/^osm:[nw]\d+$/.test(p.externalId) ||
             typeof p.name !== 'string' ||
             !p.name ||
             p.name.length > 500 ||
@@ -169,7 +211,13 @@ export class LocalPlaceIndexAdapter {
         )
       )
         return null;
-      return index;
+      return {
+        datasetVersionId: index.datasetVersionId,
+        entries: index.entries.map((place) => {
+          const phrase = normalizePlaceQuery(place.name);
+          return { place, phrase, words: phrase.split(' ') };
+        }),
+      };
     } catch {
       // Missing/corrupt index never removes existing canonical stop/station search.
       return null;

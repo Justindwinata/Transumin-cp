@@ -133,7 +133,7 @@ async function choose(page, field, query, item) {
   const response = await wait;
   assert.equal(response.status(), 200);
   const places = data(await response.json());
-  const expectedId = field === 'From' ? item.fromId : item.toId;
+  const expectedId = field === 'Dari' ? item.fromId : item.toId;
   const place = places.find(
     (place) =>
       place.product_mode === item.mode &&
@@ -254,6 +254,17 @@ async function assertMapTimeline(page, journey, mode, position = null) {
               : 'upcoming',
     })),
   );
+  if (!(await page.locator('.leg-list').isVisible())) {
+    const summary = page.locator('.journey-steps > summary');
+    if (await summary.isVisible()) await summary.click();
+    else {
+      await page.getByRole('button', { name: 'Peta', exact: true }).click();
+      await page
+        .getByRole('button', { name: 'Detail setiap langkah', exact: true })
+        .click();
+    }
+    await page.locator('.leg-list').waitFor();
+  }
   assert.ok(
     (await page.locator('.leg-list').innerText()).includes(modeLabel[mode]),
     'target mode absent from timeline',
@@ -280,9 +291,13 @@ function assertDomainFailure(response, message) {
 async function runMode(context, other, item) {
   const page = await context.newPage();
   await page.goto(web, { waitUntil: 'domcontentloaded' });
-  const originText = await choose(page, 'From', item.from, item);
-  const destinationText = await choose(page, 'To', item.to, item);
-  await page.getByRole('textbox', { name: 'Berangkat (WIB)' }).fill(departure);
+  const originText = await choose(page, 'Dari', item.from, item);
+  const destinationText = await choose(page, 'Ke', item.to, item);
+  if (!(await page.getByLabel('Berangkat (WIB)', { exact: true }).isVisible()))
+    await page
+      .getByRole('button', { name: 'Pengaturan perjalanan', exact: true })
+      .click();
+  await page.getByLabel('Berangkat (WIB)', { exact: true }).fill(departure);
   const planWait = page.waitForResponse(
     (response) =>
       response.url().endsWith('/api/passenger/journeys/plan') &&
@@ -305,7 +320,7 @@ async function runMode(context, other, item) {
   );
   const buttons = page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button');
+    .locator('button[data-journey-id]');
   await buttons.first().waitFor({ timeout: 120_000 });
   assert.equal(
     await buttons.count(),
@@ -381,15 +396,33 @@ async function runMode(context, other, item) {
   );
   const otherPage = await other.newPage();
   await otherPage.goto(web, { waitUntil: 'domcontentloaded' });
-  const sessionBootstrap = await proxy(
-    other,
-    `transit/places?q=Harmoni&snapshot_id=${selected.network_snapshot_id}`,
+  await otherPage
+    .getByRole('button', { name: 'Rencanakan', exact: true })
+    .click();
+  if (
+    !(await otherPage
+      .getByRole('button', { name: 'Muat contoh perjalanan', exact: true })
+      .isVisible())
+  )
+    await otherPage
+      .getByRole('button', { name: 'Ubah pencarian', exact: true })
+      .click();
+  await otherPage
+    .getByRole('button', { name: 'Muat contoh perjalanan', exact: true })
+    .click({ trial: true });
+  // Public catalog reads deliberately do not mint an owner cookie. Establish
+  // an independent guest through the normal planning flow before isolation probes.
+  const bootstrapResponse = otherPage.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/passenger/journeys/plan') &&
+      r.request().method() === 'POST',
+    { timeout: 120000 },
   );
-  assert.equal(
-    sessionBootstrap.status,
-    200,
-    'independent context session bootstrap failed',
-  );
+  await otherPage
+    .getByRole('button', { name: 'Muat contoh perjalanan', exact: true })
+    .click();
+  assert.equal((await bootstrapResponse).status(), 201);
+  await otherPage.locator('button[data-journey-id]').first().waitFor();
   const otherOwner = await owner(other);
   assert.notEqual(ownerId, otherOwner, 'separate browser contexts share owner');
   assert.ok(
@@ -465,7 +498,10 @@ async function runMode(context, other, item) {
   assert.equal(reloaded.status, 200);
   assertPlan(selected, reloaded.body);
   assert.deepEqual(reloaded.body.progress, active.progress);
-  const target = page.getByLabel('Lokasi atau layanan pada sisa perjalanan');
+  await page.getByRole('button', { name: 'Gangguan', exact: true }).click();
+  if (!(await page.locator('#report-target').isVisible()))
+    await page.locator('.report-composer > summary').click();
+  const target = page.getByLabel('Bagian perjalanan yang terganggu');
   const matching = await target
     .locator('option')
     .evaluateAll(
@@ -517,6 +553,9 @@ async function runMode(context, other, item) {
     'cross-owner report read permitted',
   );
 
+  await page
+    .getByRole('button', { name: 'Perjalanan Aktif', exact: true })
+    .click();
   const progressEvents = [];
   async function mutate(button, suffix, method) {
     const wait = page.waitForResponse(

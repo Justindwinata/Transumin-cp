@@ -128,7 +128,7 @@ test('no route and router unavailability have useful distinct feedback', () => {
 
 test('routing errors explain historical dates and unresolved locations in Indonesian', () => {
   for (const [code, pattern] of [
-    ['INVALID_TIME', /cakupan jadwal uji/],
+    ['INVALID_TIME', /cakupan jadwal/],
     ['ORIGIN_UNRESOLVED', /Titik awal belum terhubung/],
     ['DESTINATION_UNRESOLVED', /Tujuan belum terhubung/],
     ['DATASET_NOT_READY', /Data transportasi belum siap/],

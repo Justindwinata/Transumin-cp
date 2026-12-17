@@ -153,6 +153,25 @@ export const opsApi = {
       reason,
     }),
   me: (signal?: AbortSignal) => read<OperatorPrincipal>('auth/me', signal),
+  operatorCatalog: (
+    snapshotId: string,
+    routeId?: string,
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams({ snapshot_id: snapshotId });
+    if (routeId) query.set('route_id', routeId);
+    return read<{
+      routes: { id: string; code: string; name: string }[];
+      segments: {
+        id: string;
+        mobility_entity_id: string;
+        direction: number;
+        from: string;
+        to: string;
+      }[];
+      truncated: boolean;
+    }>(`operator-recovery/analyses/catalog?${query}`, signal);
+  },
   login: async (
     email: string,
     password: string,

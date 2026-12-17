@@ -20,4 +20,8 @@ GRANT UPDATE (lifecycle_status, effective_to, updated_at) ON disruption.operatio
 GRANT UPDATE (operational_state, evidence_type, freshness_status, observation_id,
  source_id, observed_at, expires_at, confidence_status, confidence, provenance_ref,
  state_as_of, projection_version, updated_at, state_fingerprint) ON twin.mobility_state TO :"runtime_role";
+GRANT SELECT,INSERT,UPDATE ON report.monitor_scan, report.monitor_finding TO :"runtime_role";
+GRANT SELECT,INSERT ON report.monitor_review TO :"runtime_role";
+GRANT SELECT,INSERT ON report.monitor_restriction TO :"runtime_role";
+GRANT UPDATE (status) ON report.monitor_restriction TO :"runtime_role";
 COMMIT;

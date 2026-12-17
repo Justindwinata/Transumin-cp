@@ -89,7 +89,7 @@ async function activate(page, context) {
   await page.getByRole('button', { name: /Muat contoh perjalanan/ }).click();
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120_000 });
   const activateWait = page.waitForResponse(
@@ -119,8 +119,10 @@ async function activate(page, context) {
 
 async function fillReport(page, description) {
   await page.getByRole('button', { name: 'Gangguan', exact: true }).click();
+  if (!(await page.locator('#report-target').isVisible()))
+    await page.locator('.report-composer > summary').click();
   await page
-    .getByLabel('Lokasi atau layanan pada sisa perjalanan')
+    .getByLabel('Bagian perjalanan yang terganggu')
     .selectOption({ index: 1 });
   await page.getByLabel('Waktu kejadian (WIB)').fill('2026-10-02T08:04');
   await page.getByLabel('Keterangan').fill(description);
@@ -160,15 +162,44 @@ async function dbCount(owner) {
   }
 }
 
-async function backdateOwnedReports(owner, keys, offsetSql) {
+async function backdateOwnedReports(owner, keys, ageSeconds) {
   await assertCp2Runtime();
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  assert.ok(
+    [585, 602].includes(ageSeconds),
+    'Only explicit fixture clock offsets are permitted',
+  );
+  const fixtureUrl = new URL(
+    process.env.CP2_FIXTURE_DATABASE_URL ?? 'invalid:',
+  );
+  const runtimeUrl = new URL(process.env.DATABASE_URL);
+  assert.equal(fixtureUrl.hostname, '127.0.0.1');
+  assert.equal(fixtureUrl.port, runtimeUrl.port);
+  assert.equal(fixtureUrl.pathname, runtimeUrl.pathname);
+  assert.equal(fixtureUrl.search, '');
+  assert.equal(fixtureUrl.hash, '');
+  const pool = new Pool({ connectionString: fixtureUrl.toString(), max: 1 });
   try {
+    const identity = (
+      await pool.query(`select datname as name, oid::int,
+      pg_get_userbyid(datdba) as owner, coalesce(shobj_description(oid,'pg_database'),'') as marker
+      from pg_database where datname=current_database()`)
+    ).rows[0];
+    assert.deepEqual(identity, {
+      name: process.env.CP2_EXPECTED_DB,
+      oid: Number(process.env.CP2_EXPECTED_OID),
+      owner: process.env.CP2_EXPECTED_OWNER,
+      marker: process.env.CP2_EXPECTED_MARKER,
+    });
     await assertCp2Runtime();
-    await pool.query(
-      `update report.passenger_report set created_at = ${offsetSql}
+    const changed = await pool.query(
+      `update report.passenger_report set created_at = now() - ($3::integer * interval '1 second')
         where owner_ref = $1 and idempotency_key = any($2::text[])`,
-      [owner, keys],
+      [owner, keys, ageSeconds],
+    );
+    assert.equal(
+      changed.rowCount,
+      keys.length,
+      'Fixture mutation must touch only the exact owned reports',
     );
   } finally {
     await pool.end();
@@ -185,6 +216,7 @@ function retryAfter(headers) {
 
 async function rateLimitCore(browser, width) {
   const context = await browser.newContext({
+    ignoreHTTPSErrors: true, // Owned loopback self-signed HTTPS rehearsal.
     viewport: { width, height: width < 600 ? 844 : 900 },
   });
   const page = await context.newPage();
@@ -310,11 +342,7 @@ async function rateLimitCore(browser, width) {
     assert.equal((await dbRows(session.owner, [blockedKey])).length, 0);
     assert.equal(await dbCount(session.owner), 10);
 
-    await backdateOwnedReports(
-      session.owner,
-      keys,
-      `now() - interval '9 minutes 45 seconds'`,
-    );
+    await backdateOwnedReports(session.owner, keys, 585);
     const nearExpiry = await proxy(context, 'passenger-reports', {
       method: 'POST',
       headers: {
@@ -329,11 +357,7 @@ async function rateLimitCore(browser, width) {
       nearRetry > 0 && nearRetry <= 20,
       `near expiry Retry-After ${nearRetry}s`,
     );
-    await backdateOwnedReports(
-      session.owner,
-      keys,
-      `now() - interval '10 minutes' - interval '2 seconds'`,
-    );
+    await backdateOwnedReports(session.owner, keys, 602);
     // Intentional retry with same payload; should insert once (same idempotency key), not distinct.
     const retrySubmit = page.waitForResponse(
       (response) =>
@@ -437,6 +461,9 @@ async function rateLimitCore(browser, width) {
     });
     assert.ok([400, 422].includes(invalid.status));
 
+    await page
+      .getByRole('button', { name: 'Perjalanan Aktif', exact: true })
+      .click();
     const segments = session.journeyBody?.segments ?? [];
     if (!segments.length) throw new Error('completed NOT_VERIFIED no segments');
     for (let index = 0; index < segments.length; index += 1) {
@@ -525,9 +552,11 @@ async function rateLimitCore(browser, width) {
 
 async function boundaryViaContexts(browser) {
   const contextA = await browser.newContext({
+    ignoreHTTPSErrors: true, // Owned loopback self-signed HTTPS rehearsal.
     viewport: { width: 390, height: 844 },
   });
   const contextB = await browser.newContext({
+    ignoreHTTPSErrors: true, // Owned loopback self-signed HTTPS rehearsal.
     viewport: { width: 390, height: 844 },
   });
   const pageA = await contextA.newPage();
@@ -697,7 +726,7 @@ async function boundaryViaContexts(browser) {
     );
     assert.equal(await dbCount(a.owner), 10);
 
-    const expired = await browser.newContext();
+    const expired = await browser.newContext({ ignoreHTTPSErrors: true });
     try {
       const expiry = Math.floor(Date.now() / 1000) - 60;
       await expired.addCookies([

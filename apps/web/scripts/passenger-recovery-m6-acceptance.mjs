@@ -165,7 +165,7 @@ async function planAndActivate() {
   assert.ok(chosen, 'no multimodal plan with future ROUTE dependency');
   const buttons = page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button');
+    .locator('button[data-journey-id]');
   await buttons.first().waitFor({ timeout: 120_000 });
   const index = plans.findIndex((x) => x.journey_id === chosen.journey_id);
   await buttons.nth(index).click();

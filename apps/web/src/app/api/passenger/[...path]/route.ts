@@ -5,12 +5,15 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 type Context = { params: Promise<{ path: string[] }> };
 
 const allowed = [
+  /^monitoring-bulletins$/,
+  /^weather-alerts$/,
   /^transit\/places$/,
-  /^journeys\/(?:plan|planning-health)$/,
+  /^journeys\/(?:plan|planning-health|road-estimates|mixed-options)$/,
   /^journeys\/[0-9a-f-]{36}(?:\/(?:activate|progress|status|alerts(?:\/stream)?|boarding\/\d+|alighting\/\d+))?$/i,
   /^recoveries(?:\/[0-9a-f-]{36}(?:\/accept)?)?$/i,
-  /^passenger-reports(?:\/[0-9a-f-]{36})?$/i,
+  /^passenger-reports(?:\/[0-9a-f-]{36}(?:\/alternatives)?)?$/i,
   /^copilot\/messages$/,
+  /^copilot\/help$/,
   /^copilot\/sessions\/[0-9a-f-]{36}$/i,
 ];
 
@@ -128,7 +131,9 @@ async function forward(request: NextRequest, context: Context) {
   let { owner, mintNew } = ownerFor(request, secret);
   const publicRead =
     request.method === 'GET' &&
-    (resource === 'transit/places' || resource === 'journeys/planning-health');
+    (resource === 'transit/places' ||
+      resource === 'journeys/planning-health' ||
+      resource === 'weather-alerts');
   const newPlan = request.method === 'POST' && resource === 'journeys/plan';
   const renewedSession = !owner && newPlan;
   // Catalog/health reads do not establish ownership. In particular, parallel
@@ -184,13 +189,21 @@ async function forward(request: NextRequest, context: Context) {
     }
   }
   const apiBase = (
+    (resource === 'monitoring-bulletins'
+      ? process.env.ADMIN_REVIEW_API_BASE_URL
+      : undefined) ??
     process.env.PASSENGER_API_BASE_URL ??
     process.env.NEXT_PUBLIC_API_BASE_URL ??
     'http://127.0.0.1:3001/api/v1'
   ).replace(/\/$/, '');
   const isStream = resource.endsWith('/alerts/stream');
   const timeoutMs =
-    resource === 'recoveries' && request.method === 'POST' ? 120_000 : 30_000;
+    resource === 'copilot/help'
+      ? 50_000
+      : (resource === 'recoveries' || resource === 'journeys/mixed-options') &&
+          request.method === 'POST'
+        ? 120_000
+        : 30_000;
   const upstreamHeaders = new Headers();
   upstreamHeaders.set(
     'accept',

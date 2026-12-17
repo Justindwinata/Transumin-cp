@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 
 import { getDatabaseConfig } from '../../infrastructure/database/database.config.js';
+import {
+  insertTransJakartaRouteReferences,
+  insertTransJakartaStopReferences,
+} from './gtfs-source-references.js';
 import type {
   Coordinate,
   NormalizedGtfsFeed,
@@ -503,11 +507,25 @@ export async function ingestGtfsFeed(
   registry: TransJakartaRegistry,
   manifest: TransJakartaManifest,
   feed: NormalizedGtfsFeed,
+  prepareRoutingReferences = false,
 ): Promise<IngestionResult> {
   const pool = new Pool(getDatabaseConfig());
   const client = await pool.connect();
   let ingestionRunId: string | null = null;
   let advisoryLockHeld = false;
+  const prepareReferences = async () => {
+    if (!prepareRoutingReferences) return;
+    await insertTransJakartaStopReferences(
+      client,
+      manifest.datasetVersionId,
+      registry.currentManifest,
+    );
+    await insertTransJakartaRouteReferences(
+      client,
+      manifest.datasetVersionId,
+      registry.currentManifest,
+    );
+  };
   try {
     await client.query('select pg_advisory_lock(hashtextextended($1, 0))', [
       manifest.datasetVersionId,
@@ -535,6 +553,7 @@ export async function ingestGtfsFeed(
     );
     const completed = prior.rows[0];
     if (completed !== undefined) {
+      await prepareReferences();
       await client.query('commit');
       return {
         status: 'ALREADY_IMPORTED',
@@ -577,6 +596,7 @@ export async function ingestGtfsFeed(
       await deleteCanonicalRows(client, manifest.datasetVersionId);
     }
     await insertCanonicalRows(client, manifest, feed);
+    await prepareReferences();
     await client.query(
       `update meta.ingestion_run
        set status = 'SUCCEEDED', completed_at = now(), records_written = $2

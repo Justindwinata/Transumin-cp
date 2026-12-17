@@ -1,6 +1,8 @@
 'use client';
 
+import Image from 'next/image';
 import { useState, type FormEvent } from 'react';
+import { EyeIcon, EyeSlashIcon } from '@phosphor-icons/react';
 import { opsApi } from '../../lib/ops-api';
 import type { OperatorPrincipal } from '../../lib/ops';
 
@@ -11,6 +13,7 @@ export function LoginView({
 }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [state, setState] = useState<'idle' | 'submitting' | 'error'>('idle');
   const [message, setMessage] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -21,7 +24,7 @@ export function LoginView({
       const result = await opsApi.login(email, password);
       onLogin?.(result);
       window.location.assign(
-        result.roles.includes('ADMIN') ? '/ops/admin/reports' : '/ops/network',
+        result.roles.includes('ADMIN') ? '/ops/admin' : '/ops/network',
       );
     } catch (cause) {
       setState('error');
@@ -40,6 +43,15 @@ export function LoginView({
   return (
     <main className="ops-auth-state">
       <form className="ops-login" onSubmit={submit}>
+        <span className="intro-icon brand-symbol" aria-hidden="true">
+          <Image
+            src="/nexus-mark.png"
+            alt=""
+            width={48}
+            height={48}
+            unoptimized
+          />
+        </span>
         <p className="ops-eyebrow">TRANSUM-IN / AKSES PENGELOLA</p>
         <h1>Masuk</h1>
         <label htmlFor="login-email">Email</label>
@@ -52,15 +64,31 @@ export function LoginView({
           onChange={(event) => setEmail(event.target.value)}
         />
         <label htmlFor="login-password">Kata sandi</label>
-        <input
-          id="login-password"
-          type="password"
-          autoComplete="current-password"
-          minLength={8}
-          required
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
+        <div className="password-control">
+          <input
+            id="login-password"
+            type={showPassword ? 'text' : 'password'}
+            autoComplete="current-password"
+            minLength={8}
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+          <button
+            type="button"
+            aria-label={
+              showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'
+            }
+            aria-pressed={showPassword}
+            onClick={() => setShowPassword((value) => !value)}
+          >
+            {showPassword ? (
+              <EyeSlashIcon size={22} aria-hidden="true" />
+            ) : (
+              <EyeIcon size={22} aria-hidden="true" />
+            )}
+          </button>
+        </div>
         <button disabled={state === 'submitting'}>
           {state === 'submitting' ? 'Memeriksa akun…' : 'Masuk'}
         </button>
@@ -95,7 +123,7 @@ export function RoleAwareNavigation({
   return (
     <div className="ops-identity">
       <strong>{principal.email}</strong>
-      <small>{principal.roles.join(' / ')}</small>
+      <small>{principal.roles.includes('ADMIN') ? 'Admin' : 'Analyst'}</small>
       {principal.roles.includes('ADMIN') && (
         <a href="/ops/admin">Kelola akun</a>
       )}
@@ -173,9 +201,8 @@ export function AdminAccountProvisioning({
             value={role}
             onChange={(event) => setRole(event.target.value)}
           >
-            <option value="RESEARCHER_OPERATOR">RESEARCHER_OPERATOR</option>
-            <option value="ADMIN">ADMIN</option>
-            <option value="PASSENGER">PASSENGER</option>
+            <option value="RESEARCHER_OPERATOR">Analyst</option>
+            <option value="ADMIN">Admin</option>
           </select>
           <button disabled={busy}>
             {busy ? 'Membuat akun…' : 'Buat akun'}

@@ -1,3 +1,7 @@
+import { MixedOptionsService } from './mixed-options.service.js';
+import { PersonalAlternativesService } from './personal-alternatives.service.js';
+import { MixedOptionsController } from './mixed-options.controller.js';
+import { PersonalAlternativesController } from './personal-alternatives.controller.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { AdminReportController } from './admin-report.controller.js';
 import { Module } from '@nestjs/common';
@@ -12,8 +16,15 @@ import { PassengerServiceGuard } from '../journey/interface/passenger-service.gu
 
 @Module({
   imports: [DatabaseModule, DisruptionModule, JourneyModule, AuthModule],
-  controllers: [PassengerReportController, AdminReportController],
+  controllers: [
+    MixedOptionsController,
+    PassengerReportController,
+    AdminReportController,
+    PersonalAlternativesController,
+  ],
   providers: [
+    MixedOptionsService,
+    PersonalAlternativesService,
     PassengerReportService,
     ControlledReviewGuard,
     PassengerServiceGuard,

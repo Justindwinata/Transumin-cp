@@ -1,5 +1,4 @@
-import { OpsDashboard } from '../ops-dashboard';
-
+import { MonitoringConsole } from '../monitoring-console';
 export default function Page() {
-  return <OpsDashboard view="network" />;
+  return <MonitoringConsole />;
 }

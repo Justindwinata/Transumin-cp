@@ -198,7 +198,7 @@ try {
   const index = planned.data.indexOf(candidate);
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .nth(index)
     .click();
   const activation = page.waitForResponse(
@@ -259,7 +259,7 @@ try {
     'old WALK needs advanceable real OTP maneuvers',
   );
   await page
-    .getByRole('button', { name: 'Manuver berikutnya', exact: true })
+    .getByRole('button', { name: 'Petunjuk berikutnya', exact: true })
     .click();
   await page.waitForFunction(
     () =>
@@ -301,8 +301,9 @@ try {
   console.error(
     `ASSERT recovery.walk_leg_progressed completed_segments=${activeAfterWalkProgress.data.progress.completed_segment_count}`,
   );
-  const activeAfterWalk = await page.evaluate(() => document.body.innerText);
-  assert.ok(/Laporkan kondisi/.test(activeAfterWalk));
+  await page
+    .getByRole('button', { name: 'Ada masalah', exact: true })
+    .waitFor();
 
   // G1-D base map observation before R1: exact digest of server geometry with
   // the same filter/hash/feature identity that journey-map.tsx serializes.
@@ -349,7 +350,7 @@ try {
   await target.selectOption(options[0].value);
   await page
     .locator('#report-description')
-    .fill('Controlled passenger observation for continuity proof.');
+    .fill('SIMULASI UJI — passenger observation for continuity proof.');
   const submittedReport = page.waitForResponse(
     (r) =>
       r.url().endsWith('/api/passenger/passenger-reports') &&
@@ -363,12 +364,16 @@ try {
     'POST /api/passenger/passenger-reports',
     [201],
   );
+  const createdReport = (await submittedResponse.json()).data;
+  assert.equal(createdReport.verification_status, 'REPORTED_UNVERIFIED');
+  await page.locator('.report-history > summary').click();
   await page
-    .getByText(/Laporan tersimpan .*Belum diverifikasi/)
+    .locator('.report-list article')
+    .first()
     .waitFor({ timeout: 30000 });
   const reportCard = page.locator('.report-list article').first();
   const reportText = await reportCard.innerText();
-  assert.match(reportText, /Belum diverifikasi/);
+  assert.match(reportText, /Menunggu pemeriksaan/);
   const reportId = (await reportCard.getAttribute('aria-label')).replace(
     'Laporan ',
     '',
@@ -444,7 +449,7 @@ try {
     );
     await otherPage
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button')
+      .locator('button[data-journey-id]')
       .first()
       .click();
     const otherActivation = otherPage.waitForResponse(
@@ -538,7 +543,9 @@ try {
     }
   };
   await page.route(proposalPattern, proposalHandler);
-  await alert.getByRole('button', { name: 'Cari rute pengganti' }).click();
+  await page
+    .getByRole('button', { name: 'Cari alternatif terbaru', exact: true })
+    .click();
   await page
     .getByRole('button', { name: 'Mencari rute pengganti…' })
     .waitFor({ timeout: 30000 });
@@ -573,6 +580,7 @@ try {
   // Fresh authoritative proposal after the remount: proves the guard dropped only
   // the stale response, not the capability.
   stage = 'fresh-proposal-after-remount';
+  await page.getByRole('button', { name: 'Gangguan', exact: true }).click();
   await page
     .getByRole('region', { name: 'Informasi gangguan' })
     .getByRole('article', { name: 'Peringatan perjalanan' })
@@ -633,7 +641,9 @@ try {
     .getByRole('button', { name: 'Gunakan rute pengganti ini' })
     .click();
   await page
-    .getByText('Recovery diterima. Rute aktif mengikuti rute pengganti.')
+    .getByRole('region', { name: 'Rute pengganti', exact: true })
+    .getByRole('status')
+    .filter({ hasText: /Rute pengganti diterima/ })
     .waitFor({ timeout: 120000 });
   await page.unroute(acceptPattern, acceptHandler);
   assert.equal(
@@ -862,14 +872,22 @@ try {
   await page
     .getByRole('heading', { name: 'Perjalanan aktif Anda' })
     .waitFor({ timeout: 30000 });
-  await page.getByText(/Rute pengganti diterima/).waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Gangguan', exact: true }).click();
+  await page
+    .getByRole('region', { name: 'Rute pengganti', exact: true })
+    .getByRole('status')
+    .filter({ hasText: /Rute pengganti diterima/ })
+    .waitFor({ timeout: 30000 });
   summary.refresh_after_recovery = true;
   const refreshedOriginalColumn = page
     .getByRole('region', { name: 'Rute pengganti', exact: true })
     .locator('.comparison-grid > div')
     .first();
+  await page.locator('.recovery-comparison > summary').click();
   await refreshedOriginalColumn
-    .getByText(/Sisa rute awal unavailable after refresh/i)
+    .getByText(
+      /Rincian rute sebelumnya belum tersedia setelah halaman dimuat ulang/i,
+    )
     .waitFor({ timeout: 30000 });
   assert.equal(
     await refreshedOriginalColumn.locator('li small').count(),
@@ -896,6 +914,10 @@ try {
     });
   }
 
+  // Return to the active workspace before using its progression controls.
+  await page
+    .getByRole('button', { name: 'Perjalanan Aktif', exact: true })
+    .click();
   // Continue via controlled manual boarding/alighting/progression until server marks completion.
   for (let i = 0; i < 12; i += 1) {
     const complete = page.getByRole('button', {
@@ -946,6 +968,18 @@ try {
     JSON.stringify({
       status: 'NOT_VERIFIED',
       stage,
+      error_type: error instanceof Error ? error.name : 'unknown',
+      source_line:
+        error instanceof Error
+          ? error.stack
+              ?.split('\n')
+              .find((line) =>
+                /passenger-cp3-recovery-navigation-acceptance\.mjs:\d/.test(
+                  line,
+                ),
+              )
+              ?.trim()
+          : null,
       // Sanitized: owned route template + numeric status only.
       failed_request: failureDiagnostic ?? null,
       message:

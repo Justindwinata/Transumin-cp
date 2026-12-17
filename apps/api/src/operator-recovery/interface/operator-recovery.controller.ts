@@ -10,6 +10,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   UnprocessableEntityException,
   UseGuards,
@@ -22,6 +23,7 @@ import {
   type AuthRequest,
 } from '../../auth/auth.guard.js';
 import { OperatorRecoveryError } from '../domain/operator-recovery.js';
+import { DeterministicOperatorRecoveryAdapter } from '../infrastructure/operator-recovery.adapters.js';
 import {
   OperatorRecoveryService,
   parseOperatorRequest,
@@ -36,7 +38,35 @@ export class OperatorRecoveryController {
   constructor(
     @Inject(OperatorRecoveryService)
     private readonly analyses: OperatorRecoveryService,
+    @Inject(DeterministicOperatorRecoveryAdapter)
+    private readonly catalogSource: DeterministicOperatorRecoveryAdapter,
   ) {}
+
+  @Get('catalog')
+  async catalog(
+    @Query('snapshot_id') snapshotId: unknown,
+    @Query('route_id') routeId: unknown,
+  ) {
+    const requestId = randomUUID();
+    if (
+      !validUuid(snapshotId) ||
+      (routeId !== undefined && !validUuid(routeId))
+    )
+      throw new UnprocessableEntityException(
+        errorBody(
+          'VALIDATION_ERROR',
+          'ID snapshot atau trayek tidak valid.',
+          requestId,
+        ),
+      );
+    return envelope(
+      await this.catalogSource.catalog(
+        snapshotId,
+        routeId as string | undefined,
+      ),
+      requestId,
+    );
+  }
 
   @Post()
   async create(

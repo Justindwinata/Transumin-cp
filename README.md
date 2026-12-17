@@ -1,12 +1,10 @@
-# Transumin-cp — snapshot aplikasi lokal
-
-Repository: https://github.com/Justindwinata/Transumin-cp
-
-Snapshot kode TRANSUM-IN NEXUS yang diuji pada 22 Oktober 2026. Fitur lokal mencakup pencarian multimoda, empat ranking, perjalanan aktif, laporan, review admin dan recovery. Gunakan dokumen delivery terbaru untuk batas bukti; dokumen fase lama di bawah adalah riwayat, bukan status produk terkini.
-
-**Repository publik ini adalah backup kode dan kontrak, bukan backup database/dataset/secret.** Untuk memulihkan kondisi lokal yang sama, diperlukan backup privat 29 Oktober 2026. Jadwal historis bukan ETA realtime. Lihat [petunjuk pemulihan](docs/delivery/RESTORE-20261029.md).
-
 # TRANSUM-IN NEXUS
+
+Pemeriksaan terbaru: [penyelesaian 5 Desember 2026](docs/delivery/FINALIZATION-20261205.md). Source gate dan integrasi lokal lulus; paket handoff kini menyertakan metadata untuk validasi di mesin baru. ETA real-time dan deployment VPS tetap memerlukan sumber serta host target yang belum tersedia.
+
+Status finalisasi 2 Desember 2026: source dan pengujian lokal tersedia; rilis operasional dengan ETA real-time masih tertahan karena akses feed operator/Google Routes belum tersedia. Graf perjalanan yang terpasang memakai jadwal historis 2 Oktober 2026. Jangan menggunakan hasil tersebut sebagai ETA keberangkatan hari ini. Lihat [laporan finalisasi](docs/delivery/FINALIZATION-20261202.md) dan [panduan VPS](infra/deployment/VPS-FIRST-DEPLOY.md).
+
+Repository tujuan: https://github.com/Justindwinata/Transumin-cp . Source publik tidak mencakup secret, backup database, dataset privat, graf OTP, maupun cache build. Dokumen pemulihan terdahulu tetap disimpan sebagai riwayat; restore skema terkini memerlukan migrasi sampai `202612020002_validate_hazard_evidence` (24 migrasi).
 
 **Academic theme:** TRANSUM-IN: An Adaptive Multimodal Urban Mobility Decision Support System for Flood Disruption Analysis and Journey Recovery.
 

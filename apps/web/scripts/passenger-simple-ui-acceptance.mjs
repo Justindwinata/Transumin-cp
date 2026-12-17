@@ -87,9 +87,6 @@ try {
       JSON.stringify({ suite: 'SIMPLE_UI', width, stage: 'planning' }),
     );
     await page.goto(web);
-    await page
-      .getByText('Status layanan & contoh perjalanan', { exact: true })
-      .click();
     await page.getByRole('button', { name: /Muat contoh perjalanan/ }).click();
     const choices = page.getByRole('region', { name: 'Pilihan perjalanan' });
     await choices

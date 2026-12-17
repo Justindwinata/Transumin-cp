@@ -1,3 +1,4 @@
+import { PassengerHelp } from './application/passenger-help.js';
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../infrastructure/database/database.module.js';
 import { CopilotAuditService } from './application/copilot-audit.service.js';
@@ -19,6 +20,6 @@ import { ResearchCopilotController } from './interface/research-copilot.controll
     OperatorRecoveryModule,
   ],
   controllers: [CopilotController, ResearchCopilotController],
-  providers: [CopilotService, CopilotAuditService],
+  providers: [CopilotService, CopilotAuditService, PassengerHelp],
 })
 export class CopilotModule {}

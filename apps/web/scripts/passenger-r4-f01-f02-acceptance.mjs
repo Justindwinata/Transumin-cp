@@ -225,7 +225,7 @@ try {
   const balancedBest = stopToPin[0].journey_id;
   const choices = page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button');
+    .locator('button[data-journey-id]');
   await choices.first().waitFor({ timeout: 60000 });
   await page.waitForFunction(
     () => {
@@ -308,12 +308,12 @@ try {
   );
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 60000 });
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .click();
   const activation = page.waitForResponse(
@@ -425,7 +425,7 @@ try {
     .click();
   await deniedPage
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .first()
     .waitFor({ timeout: 120000 });
   const deniedActivation = deniedPage.waitForResponse(

@@ -91,7 +91,6 @@ export function PlaceSearch({
         aria-autocomplete="list"
         aria-expanded={open}
         aria-controls={open && matches.length > 0 ? `${id}-options` : undefined}
-        aria-describedby={`${id}-hint`}
         aria-activedescendant={
           open && matches[activeIndex]
             ? `${id}-option-${activeIndex}`
@@ -99,7 +98,7 @@ export function PlaceSearch({
         }
         autoComplete="off"
         disabled={!ready}
-        placeholder="Cari halte, stasiun, alamat, atau tempat"
+        placeholder="Cari sekolah, toko, mal, alamat, atau halte"
         maxLength={80}
         value={query}
         onChange={(event) => {
@@ -128,18 +127,9 @@ export function PlaceSearch({
           }
         }}
       />
-      <details className="place-search-coverage">
-        <summary>Cakupan pencarian</summary>
-        <p id={`${id}-hint`} className="place-search-hint">
-          Pencarian mencakup halte, stasiun, serta sebagian alamat dan tempat
-          dari data peta historis. Jika tempat tidak ditemukan, pilih titik di
-          peta.{' '}
-          <a href="https://www.openstreetmap.org/copyright">
-            © OpenStreetMap contributors
-          </a>
-          .
-        </p>
-      </details>
+      <a className="place-status" href="/lalu-lintas">
+        Cari dengan Google Maps dan periksa lalu lintas
+      </a>
       {!ready && (
         <p className="place-status" role="status" aria-busy="true">
           Menyiapkan pencarian tempat…

@@ -2,6 +2,10 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 import './globals.css';
+import './redesign.css';
+import './companion.css';
+import './playful.css';
+import './atlas.css';
 
 export const metadata: Metadata = {
   title: 'TRANSUM-IN NEXUS',
@@ -13,7 +17,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="id">
       <body>{children}</body>
     </html>
   );

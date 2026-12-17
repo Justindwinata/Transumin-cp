@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "source_manifest": "data/manifests/PHASE-2A-SPATIAL-SNAPSHOT.json",
+  "source_archive_sha256": "0d9cc07419b1d8d05ff6126577d48975af422f92ee94a8e16b69d340c3040bc1",
+  "dataset_version_id": "e6aa5be0-0cf4-5e33-8581-696af9a2045f",
+  "source": {
+    "provider": "Geofabrik GmbH / OpenStreetMap contributors",
+    "url": "https://download.geofabrik.de/asia/indonesia/java-260929.osm.pbf",
+    "publication_page": "https://download.geofabrik.de/asia/indonesia.html",
+    "license": "Open Data Commons Open Database License (ODbL) 1.0",
+    "license_url": "https://www.openstreetmap.org/copyright",
+    "attribution": "© OpenStreetMap contributors",
+    "source_replication_timestamp": "2026-09-29T20:22:51Z"
+  },
+  "envelope": {
+    "west": 105.95,
+    "south": -6.95,
+    "east": 107.5,
+    "north": -5.8
+  },
+  "index_path": ".local/geocoder/jabodetabek-places.json",
+  "index_sha256": "9f760bff2d9214fc384f2c0dd89333debb637cf405cb493222800a6dcf49be56",
+  "counts": {
+    "ADDRESS": 40605,
+    "POI": 40369
+  },
+  "coverage": "Named nodes and closed ways in the Jabodetabek operational rectangle. ODbL snapshot; results depend on OSM coverage."
+}

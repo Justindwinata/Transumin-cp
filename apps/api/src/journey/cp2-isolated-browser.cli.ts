@@ -39,6 +39,7 @@ type SuiteKey = keyof typeof SUITE_SCRIPTS;
 const productionRestart = process.argv.includes('--restart-production');
 const exactGrants = process.argv.includes('--exact-runtime-grants');
 const serveLocal = process.argv.includes('--serve-local');
+const demoOnly = process.argv.includes('--demo-only');
 const managedVolume = process.argv.includes('--managed-volume') || serveLocal;
 if (serveLocal)
   assert.ok(
@@ -143,10 +144,22 @@ async function copyTable(
       params,
     )
   ).rows as Record<string, unknown>[];
-  for (const row of rows) {
-    const values = columns.map((column: string) => row[column]);
+  for (let offset = 0; offset < rows.length; offset += 100) {
+    const values: unknown[] = [];
+    const tuples = rows.slice(offset, offset + 100).map((row) => {
+      return (
+        '(' +
+        columns
+          .map((column) => {
+            values.push(row[column]);
+            return '$' + values.length;
+          })
+          .join(',') +
+        ')'
+      );
+    });
     await target.query(
-      `insert into ${table} (${columns.map(q).join(',')}) values (${values.map((_: unknown, i: number) => `$${i + 1}`).join(',')}) on conflict do nothing`,
+      `insert into ${table} (${columns.map(q).join(',')}) values ${tuples.join(',')} on conflict do nothing`,
       values,
     );
   }
@@ -738,8 +751,12 @@ async function main() {
         source,
         target,
         'twin.mobility_entity',
-        'id = any($1::uuid[])',
-        [entityIds],
+        serveLocal
+          ? `id = any($1::uuid[])
+              or id in (select mobility_entity_id from transit.transit_segment where dataset_version_id = any($2::uuid[]))
+              or id in (select mobility_entity_id from spatial.rail_topology_edge where dataset_version_id = any($2::uuid[]))`
+          : 'id = any($1::uuid[])',
+        serveLocal ? [entityIds, versions] : [entityIds],
       );
       await copyTable(
         source,
@@ -764,6 +781,13 @@ async function main() {
         'transit.trip',
         'transit.stop_time',
         'spatial.rail_topology_station',
+        ...(serveLocal
+          ? [
+              'transit.transit_segment',
+              'transit.trip_segment_traversal',
+              'spatial.rail_topology_edge',
+            ]
+          : []),
       ])
         await copyTable(
           source,
@@ -1091,6 +1115,7 @@ async function main() {
             API_PORT: '3305',
             CONTROLLED_REVIEW_ENABLED: 'false',
             ADMIN_FIELD_REVIEW_ENABLED: 'true',
+            MONITOR_AUTOSCAN_ENABLED: 'true',
           },
         },
       );
@@ -1319,14 +1344,22 @@ async function main() {
       assert.ok(restarted, 'Browser did not request restart');
       assert.equal(code, 0, 'Stage G browser proof failed');
     }
-    const hasCp2 = !productionRestart && selectedSuites.includes('CP2');
-    const hasCp3 = !productionRestart && selectedSuites.includes('CP3');
-    for (const key of productionRestart ? [] : selectedSuites) {
+    const hasCp2 = !demoOnly && !productionRestart && selectedSuites.includes('CP2');
+    const hasCp3 = !demoOnly && !productionRestart && selectedSuites.includes('CP3');
+    for (const key of demoOnly || productionRestart ? [] : selectedSuites) {
       const script = SUITE_SCRIPTS[key];
       console.log(JSON.stringify({ suite: key, script }));
       const suite = spawn(process.execPath, [script], {
         cwd: ROOT,
-        env: browserEnv,
+        // Fixture clock mutation belongs to the guarded test runner only.
+        // Runtime API and web never receive this privileged scratch URL.
+        env:
+          key === 'REPORTING_RATE_LIMIT'
+            ? {
+                ...browserEnv,
+                CP2_FIXTURE_DATABASE_URL: urlFor(base, database),
+              }
+            : browserEnv,
         stdio: 'inherit',
       });
       const suiteCode = await new Promise<number | null>((resolve, reject) => {
@@ -1410,7 +1443,7 @@ async function main() {
       });
       assert.equal(r4Code, 0, 'R4 browser proof failed');
     }
-    if (exactGrants) {
+    if (exactGrants && !demoOnly) {
       await stop(web);
       await stop(api);
       await stop(reviewerApi);
@@ -1525,7 +1558,7 @@ async function main() {
         const restoredCatalog = await catalog(restored);
         const invalidCatalog = (rows: typeof originalCatalog) =>
           rows.filter((row) => row.valid === false);
-        // Migration 202610080001 deliberately leaves legacy hazard evidence NOT VALID.
+        // Migration 202612020002 completes legacy hazard-evidence validation.
         for (const [scope, rows] of [
           ['original', originalCatalog],
           ['restored', restoredCatalog],
@@ -1537,14 +1570,7 @@ async function main() {
               name,
               item,
             })),
-            [
-              {
-                kind: 'constraint',
-                schema: 'disruption',
-                name: 'event',
-                item: 'disruption_event_hazard_evidence_check',
-              },
-            ],
+            [],
             `Unexpected invalid constraint/index in ${scope} catalog`,
           );
         const definitionDifferences = originalCatalog.flatMap((row, index) =>
@@ -1689,6 +1715,12 @@ async function main() {
       }),
     );
     if (serveLocal) {
+      if (demoOnly) {
+        await stop(web);
+        await stop(api);
+        await stop(reviewerApi);
+        await stop(adminReviewApi);
+      }
       // Exact-grants backup proof stops the servers; serving must restore them.
       await startApi();
       await startAdminReviewApi();

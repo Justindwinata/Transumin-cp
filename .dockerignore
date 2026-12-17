@@ -1,4 +1,11 @@
 .git
+.release-evidence
+.local
+.agents
+**/*.dump
+**/*.pem
+**/*.key
+**/*.log
 .env
 .env.*
 **/node_modules

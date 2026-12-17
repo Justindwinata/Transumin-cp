@@ -27,18 +27,15 @@ try {
     });
     const page = await context.newPage();
     await page.goto(process.env.PASSENGER_WEB_URL);
-    await page
-      .getByText('Status layanan & contoh perjalanan', { exact: true })
-      .click();
     await page.getByRole('button', { name: /Muat contoh perjalanan/ }).click();
     await page
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button')
+      .locator('button[data-journey-id]')
       .first()
       .waitFor({ timeout: 120000 });
     await page
       .getByRole('region', { name: 'Pilihan perjalanan' })
-      .getByRole('button')
+      .locator('button[data-journey-id]')
       .nth(option)
       .click();
     await page

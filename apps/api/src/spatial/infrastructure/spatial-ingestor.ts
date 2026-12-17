@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { Pool, type PoolClient } from 'pg';
 
 import { getDatabaseConfig } from '../../infrastructure/database/database.config.js';
+import {
+  insertTransJakartaRouteReferences,
+  insertTransJakartaStopReferences,
+} from '../../transit/gtfs/gtfs-source-references.js';
 import { normalizeAlias, stableUuid } from '../domain/spatial-identity.js';
 import type { WalkingGraph } from '../domain/spatial.types.js';
 import type {
@@ -232,12 +236,7 @@ async function deriveEndpointsAndReferences(
      select md5(entity_id::text || ':' || $2::text)::uuid, entity_id, target_version, $2::uuid, node_id, method, status, distance_m, $3 from resolved`,
     [transitVersion, spatialVersion, provenance],
   );
-  await client.query(
-    `insert into meta.source_entity_reference (id, source_key, operator_key, source_dataset_version_id, external_reference, reference_type, canonical_entity_id, provenance_ref)
-     select md5('ref:' || mobility_entity_id::text)::uuid, 'transjakarta-official-gtfs-static', 'TRANSJAKARTA', dataset_version_id, external_id, 'OFFICIAL_ID', mobility_entity_id, $2
-     from (select mobility_entity_id,dataset_version_id,external_id from transit.station where dataset_version_id=$1::uuid union all select mobility_entity_id,dataset_version_id,external_id from transit.stop where dataset_version_id=$1::uuid) entities`,
-    [transitVersion, provenance],
-  );
+  await insertTransJakartaStopReferences(client, transitVersion, provenance);
   await client.query(
     `insert into meta.source_entity_reference (id, source_key, operator_key, source_dataset_version_id, external_reference, reference_type, canonical_entity_id, provenance_ref)
      select md5('osm-ref:' || mobility_entity_id::text)::uuid, 'geofabrik-java-openstreetmap', operator_key, dataset_version_id, external_id, 'OSM_ID', mobility_entity_id, $2
@@ -285,20 +284,10 @@ async function deriveRouteReferences(
   client: PoolClient,
   manifest: SpatialManifest,
 ): Promise<void> {
-  const transitVersion =
-    manifest.transit_snapshot_dependency.dataset_version_id;
-  const provenance = `data/manifests/PHASE-2A-SPATIAL-SNAPSHOT.json#${manifest.snapshot_id}`;
-  await client.query(
-    `insert into meta.source_entity_reference (id, source_key, operator_key, source_dataset_version_id, external_reference, reference_type, canonical_entity_id, provenance_ref)
-     select md5('route-id:' || r.mobility_entity_id::text)::uuid, 'transjakarta-official-gtfs-static', o.code, r.dataset_version_id, r.external_id, 'OFFICIAL_ID', r.mobility_entity_id, $2
-     from transit.route r join transit.operator o on o.id=r.operator_id and o.dataset_version_id=r.dataset_version_id
-     where r.dataset_version_id=$1::uuid
-     union all
-     select md5('route-code:' || r.mobility_entity_id::text)::uuid, 'transjakarta-official-gtfs-static', o.code, r.dataset_version_id, r.short_name, 'ROUTE_CODE', r.mobility_entity_id, $2
-     from transit.route r join transit.operator o on o.id=r.operator_id and o.dataset_version_id=r.dataset_version_id
-     where r.dataset_version_id=$1::uuid and nullif(btrim(r.short_name), '') is not null
-     on conflict do nothing`,
-    [transitVersion, provenance],
+  await insertTransJakartaRouteReferences(
+    client,
+    manifest.transit_snapshot_dependency.dataset_version_id,
+    `data/manifests/PHASE-2A-SPATIAL-SNAPSHOT.json#${manifest.snapshot_id}`,
   );
 }
 

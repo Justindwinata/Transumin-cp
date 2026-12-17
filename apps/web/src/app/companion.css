@@ -1,0 +1,191 @@
+/* Urban companion: presentation only; route/status/evidence semantics stay in API. */
+:root {
+  --brand-blue: #2457e7;
+  --brand-blue-hover: #1945c4;
+  --interaction-teal: #087f83;
+  --status-warning: #82520a;
+  --status-warning-surface: #fff3db;
+  --status-danger: #a32e30;
+  --status-simulated: #6343ad;
+  --status-simulated-surface: #ede7fc;
+  --canvas: #f4f7fc;
+  --surface: #ffffff;
+  --text: #152b46;
+  --muted: #53667d;
+  --accent: var(--brand-blue);
+  --border: #cbd6e5;
+  --workspace-ink: #1945c4;
+  --workspace-tint: #edf3ff;
+  --workspace-line: #dce4ef;
+  --workspace-control: #aabbd0;
+  --motion-feedback: 180ms;
+  --space-unit: 4px;
+  --radius-control: 12px;
+  --radius-card: 16px;
+  --radius-panel: 24px;
+}
+
+.passenger-shell:has(.passenger-layout),
+.passenger-shell:has(.passenger-layout[data-view='active']) {
+  background: var(--canvas);
+}
+.passenger-shell .primary-button,
+.flood-primary {
+  background: var(--brand-blue);
+  box-shadow: 0 4px 12px #2457e71a;
+}
+.passenger-shell .primary-button:enabled:hover,
+.flood-primary:enabled:hover {
+  background: var(--brand-blue-hover);
+}
+.passenger-shell .alternative[aria-pressed='true'] {
+  background: #edf3ff;
+  border-color: var(--brand-blue);
+  box-shadow: inset 4px 0 var(--brand-blue);
+}
+.passenger-shell .journey-detail .navigation-hud-instruction {
+  background: #183d8c;
+}
+.passenger-shell .replay-banner {
+  padding: 10px 12px;
+  border-radius: 12px;
+  color: var(--status-simulated);
+  background: var(--status-simulated-surface);
+}
+.passenger-shell .replay-banner span {
+  color: var(--status-simulated);
+}
+.passenger-shell :is(button, a, summary) {
+  transition:
+    background-color var(--motion-feedback),
+    border-color var(--motion-feedback),
+    box-shadow var(--motion-feedback);
+}
+.passenger-shell :is(button, a, summary):focus-visible {
+  outline: 3px solid var(--brand-blue);
+  outline-offset: 3px;
+}
+.recovery-decision {
+  margin-block: 18px;
+  line-height: 1.55;
+}
+.recovery-decision h3 {
+  margin: 6px 0 10px;
+  font-size: 23px;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+.recovery-decision-kicker {
+  color: var(--interaction-teal);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+}
+.recovery-decision header > p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.recovery-structure {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 16px;
+}
+.recovery-structure span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #edf3ff;
+  font-size: 12px;
+}
+.recovery-structure span:nth-child(2),
+.recovery-structure span:nth-child(4) {
+  color: #086369;
+  background: #e7f6f3;
+}
+.recovery-structure span:nth-child(3) {
+  color: var(--status-warning);
+  background: var(--status-warning-surface);
+}
+.recovery-structure strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.recovery-methods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-block: 14px;
+}
+.recovery-methods article {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 16px;
+  background: #f4f7fc;
+}
+.recovery-methods .nexus-method {
+  border-color: #70b4b0;
+  background: #e7f6f3;
+}
+.recovery-methods h4 {
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.recovery-method-duration {
+  display: block;
+  font-size: 24px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.recovery-methods p {
+  margin-block: 8px;
+  font-size: 12px;
+}
+.recovery-decision summary {
+  display: list-item;
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+.recovery-decision :is(p, li) {
+  overflow-wrap: anywhere;
+}
+.recovery-methods ol {
+  padding-left: 18px;
+  font-size: 12px;
+}
+.recovery-methods li {
+  padding-block: 6px;
+}
+.recovery-methods li span {
+  display: block;
+  color: var(--muted);
+}
+.recovery-original,
+.recovery-reason {
+  border-top: 1px solid var(--workspace-line);
+}
+.recovery-reason p,
+.recovery-original p {
+  font-size: 13px;
+}
+@media (max-width: 380px) {
+  .recovery-methods {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .passenger-shell *,
+  .passenger-shell *::before,
+  .passenger-shell *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

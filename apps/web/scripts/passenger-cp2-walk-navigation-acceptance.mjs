@@ -95,9 +95,6 @@ try {
   const emit = (pos) => page.evaluate((p) => window.__gpsWatch(p), pos);
 
   await page.goto(webUrl, { waitUntil: 'domcontentloaded' });
-  await page
-    .getByText('Status layanan & contoh perjalanan', { exact: true })
-    .click();
   await page.getByRole('button', { name: /Muat contoh perjalanan/ }).waitFor();
   page.on('request', (request) => {
     if (request.url().includes('/api/passenger/journeys/plan'))
@@ -144,7 +141,7 @@ try {
   const walkFirstIndex = planBody.data.indexOf(withWalkFirst);
   await page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button')
+    .locator('button[data-journey-id]')
     .nth(walkFirstIndex)
     .click();
   // Activate the specifically chosen WALK-first journey via UI (cookies/session aware).
@@ -275,16 +272,16 @@ try {
   assert.equal(Number(atEnd?.maneuverIndex), previous);
   summary.final_index = previous;
 
-  await page.getByRole('button', { name: 'Manuver berikutnya' }).click();
+  await page.getByRole('button', { name: 'Petunjuk berikutnya' }).click();
   await page.waitForTimeout(300);
   const afterManual = await cardAttrs(page);
   summary.after_manual = Number(afterManual?.maneuverIndex);
 
-  await page.getByRole('button', { name: 'Jeda navigasi' }).click();
+  await page.getByRole('button', { name: 'Jeda panduan' }).click();
   await page.waitForTimeout(300);
   const pausedCard = await cardAttrs(page);
   assert.equal(pausedCard?.walkStatus, 'PAUSED');
-  await page.getByRole('button', { name: 'Lanjutkan navigasi' }).click();
+  await page.getByRole('button', { name: 'Lanjutkan panduan' }).click();
   await page.waitForTimeout(400);
   summary.pause_resume_present = true;
 

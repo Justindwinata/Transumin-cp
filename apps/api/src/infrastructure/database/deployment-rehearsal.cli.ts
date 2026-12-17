@@ -168,6 +168,10 @@ async function main() {
     '202610180001_copilot_audit',
     '202610190001_auth_foundation',
     '202610190002_operator_recovery',
+    '202610200001_admin_field_review',
+    '202612010001_operator_monitoring',
+    '202612020001_monitor_restrictions',
+    '202612020002_validate_hazard_evidence',
   ];
   const migrator = new Migrator({
     db,
@@ -191,6 +195,35 @@ async function main() {
     })),
   );
   assert.equal((await migrateToLatest(db)).length, 0);
+  for (const name of [
+    '202612020002_validate_hazard_evidence',
+    '202612020001_monitor_restrictions',
+  ]) {
+    const result = await migrator.migrateDown();
+    assert.equal(result.error, undefined);
+    assert.equal(result.results?.[0]?.migrationName, name);
+    assert.equal(result.results?.[0]?.status, 'Success');
+  }
+  const rollbackMonitor = await migrator.migrateDown();
+  assert.equal(rollbackMonitor.error, undefined);
+  assert.equal(
+    rollbackMonitor.results?.[0]?.migrationName,
+    '202612010001_operator_monitoring',
+  );
+  const rollbackReview = await migrator.migrateDown();
+  assert.equal(rollbackReview.error, undefined);
+  assert.equal(rollbackReview.results?.[0]?.status, 'Success');
+  assert.equal(
+    rollbackReview.results?.[0]?.migrationName,
+    '202610200001_admin_field_review',
+  );
+  const authorityAfterRollback = await pool.query(
+    "select pg_get_constraintdef(oid) as definition from pg_constraint where conname='operational_observation_authority_check' and conrelid='twin.operational_observation'::regclass",
+  );
+  assert.equal(authorityAfterRollback.rows.length, 1);
+  assert.ok(
+    !authorityAfterRollback.rows[0].definition.includes('ADMIN_FIELD_REVIEW'),
+  );
   const rollback = await migrator.migrateDown();
   assert.equal(rollback.error, undefined);
   assert.equal(rollback.results?.[0]?.status, 'Success');
@@ -249,6 +282,20 @@ async function main() {
       direction: 'Up',
       status: 'Success',
     },
+    {
+      migrationName: '202610200001_admin_field_review',
+      direction: 'Up',
+      status: 'Success',
+    },
+    ...[
+      '202612010001_operator_monitoring',
+      '202612020001_monitor_restrictions',
+      '202612020002_validate_hazard_evidence',
+    ].map((migrationName) => ({
+      migrationName,
+      direction: 'Up',
+      status: 'Success',
+    })),
   ]);
   assert.equal(
     (

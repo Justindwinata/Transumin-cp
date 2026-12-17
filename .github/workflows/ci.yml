@@ -34,6 +34,9 @@ jobs:
       - name: Run source quality gate (private data artifacts excluded)
         run: pnpm check:source
 
+      - name: Verify portable source handoff and health probes
+        run: pnpm test:release
+
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high
 

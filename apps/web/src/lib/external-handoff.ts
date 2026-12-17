@@ -42,3 +42,22 @@ export function handoffPickupText(
   if (!gpsNavigationReady(position, state, now)) return null;
   return `Titik jemput dari lokasi perangkat: ${position.latitude}, ${position.longitude} (akurasi ±${Math.round(position.accuracy!)} m). Pastikan titik jemput aman dan sesuai di aplikasi penyedia.`;
 }
+
+/** Use a selected place label only when it still identifies this exact target. */
+export function labelledDestination<T extends HandoffDestination>(
+  destination: T,
+  place: HandoffDestination | null | undefined,
+): T {
+  return place &&
+    place.name.trim() &&
+    typeof destination.latitude === 'number' &&
+    typeof destination.longitude === 'number' &&
+    typeof place.latitude === 'number' &&
+    typeof place.longitude === 'number' &&
+    Number.isFinite(place.latitude) &&
+    Number.isFinite(place.longitude) &&
+    Math.abs(place.latitude - destination.latitude) < 0.00001 &&
+    Math.abs(place.longitude - destination.longitude) < 0.00001
+    ? { ...destination, name: place.name }
+    : destination;
+}

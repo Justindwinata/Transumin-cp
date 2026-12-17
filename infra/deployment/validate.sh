@@ -9,4 +9,4 @@ fi
 export STAGING_DOMAIN
 cd "$(dirname "$0")"
 caddy adapt --config Caddyfile --adapter caddyfile --validate > /dev/null
-systemd-analyze verify transum-api.service transum-web.service transum-otp.service
+systemd-analyze verify transum-api.service transum-web.service transum-otp.service transum-admin-review.service

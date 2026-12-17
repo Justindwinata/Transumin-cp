@@ -1,5 +1,4 @@
-import { OpsDashboard } from '../ops-dashboard';
-
+import { redirect } from 'next/navigation';
 export default function Page() {
-  return <OpsDashboard view="scenarios" />;
+  redirect('/ops/network');
 }

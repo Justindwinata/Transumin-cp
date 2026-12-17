@@ -121,13 +121,13 @@ describe('PostgreSQL/PostGIS foundation', () => {
     );
   });
 
-  it('enforces the unvalidated hazard-evidence check on new writes and validates it cleanly', async () => {
+  it('enforces the validated hazard-evidence check on new writes and validates idempotently', async () => {
     const constraintBefore = await sql<{ validated: boolean }>`
       select convalidated as validated from pg_constraint
       where conrelid='disruption.event'::regclass
         and conname='disruption_event_hazard_evidence_check'
     `.execute(database);
-    assert.deepEqual(constraintBefore.rows, [{ validated: false }]);
+    assert.deepEqual(constraintBefore.rows, [{ validated: true }]);
 
     await assert.rejects(
       sql`

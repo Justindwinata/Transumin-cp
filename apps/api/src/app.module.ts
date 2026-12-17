@@ -1,3 +1,4 @@
+import { MonitoringModule } from './monitoring/monitoring.module.js';
 import { Module } from '@nestjs/common';
 
 import { HealthModule } from './health/health.module.js';
@@ -16,6 +17,7 @@ import { ResearchModule } from './research/research.module.js';
 @Module({
   imports: [
     HealthModule,
+    MonitoringModule,
     TransitModule,
     OperationalDataModule,
     SpatialModule,

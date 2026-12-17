@@ -392,7 +392,7 @@ async function planAndActivate(page, sharedJourney = null) {
   const planned = (await (await planningResponse).json()).data;
   const choiceButtons = page
     .getByRole('region', { name: 'Pilihan perjalanan' })
-    .getByRole('button');
+    .locator('button[data-journey-id]');
   await choiceButtons.first().waitFor({ timeout: 120_000 });
   const choices = await choiceButtons.all();
   let selected = null;

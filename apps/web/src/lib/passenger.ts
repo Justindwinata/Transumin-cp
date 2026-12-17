@@ -446,7 +446,7 @@ export function errorMessage(error: unknown): string {
     NO_RECOVERY_PATH:
       'Rute pengganti belum ditemukan. Coba lagi atau pilih layanan lain di bawah.',
     INVALID_TIME:
-      'Tanggal atau waktu berada di luar cakupan jadwal uji. Gunakan tanggal pada keterangan jadwal historis.',
+      'Tanggal atau waktu berada di luar cakupan jadwal. Pilih tanggal yang tersedia di formulir pencarian.',
     ORIGIN_UNRESOLVED:
       'Titik awal belum terhubung ke jaringan transportasi. Geser titik peta ke akses jalan atau pemberhentian terdekat.',
     DESTINATION_UNRESOLVED:

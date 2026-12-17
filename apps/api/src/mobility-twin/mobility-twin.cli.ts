@@ -32,7 +32,13 @@ function command(value: string | undefined): Command {
 }
 
 async function loadManifest(): Promise<PhaseTwoManifest> {
-  return JSON.parse(await readFile(manifestPath, 'utf8')) as PhaseTwoManifest;
+  const selectedPath = process.env.NETWORK_BUILD_MANIFEST;
+  return JSON.parse(
+    await readFile(
+      selectedPath ? path.resolve(repositoryRoot, selectedPath) : manifestPath,
+      'utf8',
+    ),
+  ) as PhaseTwoManifest;
 }
 
 async function main(): Promise<void> {

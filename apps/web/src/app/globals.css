@@ -2,12 +2,12 @@
 
 :root {
   color-scheme: light;
-  --canvas: #edf1f3;
+  --canvas: #f3f6f7;
   --surface: #f8fafb;
-  --text: #172025;
-  --muted: #58676f;
+  --text: #0f2a33;
+  --muted: #4a6670;
   --border: #c9d2d7;
-  --accent: #17697a;
+  --accent: #116173;
   --accent-text: #fff;
   --radius-control: 10px;
   --radius-card: 12px;
@@ -1257,7 +1257,7 @@ button:disabled {
 .passenger-brand .brand-symbol {
   display: grid;
   place-items: center;
-  background: #00758c;
+  background: #14293d;
   color: white;
   border-radius: 17px;
   width: 41px;
@@ -2161,6 +2161,23 @@ button:disabled {
   order: 6;
   flex-shrink: 0;
 }
+@media (max-width: 640px) {
+  .passenger-layout[data-view='plan'] .planner-panel[data-has-results='false'] {
+    padding-bottom: 5rem;
+  }
+  .passenger-layout[data-view='plan']
+    .planner-panel[data-has-results='false']
+    .search-actions
+    .primary-button {
+    position: fixed;
+    left: 1rem;
+    right: 1rem;
+    bottom: calc(4.75rem + env(safe-area-inset-bottom));
+    width: auto;
+    z-index: 20;
+    box-shadow: 0 4px 14px rgb(15 42 51 / 20%);
+  }
+}
 .passenger-layout[data-view='disruptions'] .journey-detail > .copilot-drawer {
   display: block;
   grid-column: 1/3;
@@ -2176,10 +2193,11 @@ button:disabled {
 }
 
 .brand-symbol img {
-  width: 41px;
-  height: 41px;
+  width: 100%;
+  height: 100%;
   display: block;
-  border-radius: 14px;
+  object-fit: contain;
+  border-radius: inherit;
 }
 .alternative-route [data-mode='KRL'] svg {
   color: #e24429;
@@ -2345,10 +2363,14 @@ button:disabled {
   font-size: 12px;
 }
 .navigation-hud-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 48px 48px minmax(0, max-content) max-content;
   gap: 6px;
   margin-top: 10px;
+}
+.navigation-hud-actions .navigation-next-instruction {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 .navigation-hud-actions button {
   pointer-events: auto;
@@ -2362,8 +2384,21 @@ button:disabled {
   font-size: 13px;
   cursor: pointer;
 }
-.navigation-hud-actions button:last-child {
-  color: #963d18;
+.passenger-shell .navigation-hud-actions button.navigation-report {
+  background: #a61f2d;
+  color: #fff;
+  border-color: #a61f2d;
+}
+.passenger-shell .navigation-hud-actions button.navigation-report:hover {
+  background: #861826;
+}
+.passenger-shell .navigation-hud-actions button.navigation-help-button {
+  background: #ffda57;
+  color: #342500;
+  border-color: #b78d13;
+}
+.passenger-shell .navigation-hud-actions button.navigation-help-button:hover {
+  background: #f3c941;
 }
 .navigation-hud-actions button:focus-visible {
   outline: 3px solid #147cff;
@@ -2544,6 +2579,73 @@ button:disabled {
 .passenger-layout[data-view='disruptions'] .journey-detail > * {
   width: 100%;
 }
+.passenger-report-form {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.passenger-report-form label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.operator-analysis-fields {
+  display: contents;
+}
+
+.operator-trayek,
+.operator-segments {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.operator-trayek {
+  display: grid;
+  gap: 0.5rem;
+  font-weight: 650;
+}
+
+.operator-trayek select {
+  width: 100%;
+  min-height: 44px;
+}
+
+.operator-segments {
+  max-height: 19rem;
+  overflow: auto;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: white;
+}
+
+.operator-segments label {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 0.75rem;
+  padding-block: 0.25rem;
+}
+
+.operator-segments input {
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--accent);
+}
+
+.admin-report-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
 .admin-dashboard {
   max-width: 1280px;
   margin: 0 auto;
@@ -2798,4 +2900,97 @@ button:disabled {
 .journey-detail > .feedback {
   font-size: 16px;
   line-height: 1.5;
+}
+
+.active-journey-help {
+  pointer-events: auto;
+  width: min(28rem, calc(100% - 24px));
+  max-height: min(42rem, calc(100dvh - 32px));
+  padding: 18px;
+  border: 1px solid #cad6db;
+  border-radius: 18px;
+  background: #fff;
+  color: #123a49;
+  overflow-y: auto;
+}
+.active-journey-help::backdrop {
+  background: rgb(12 39 48 / 56%);
+}
+.active-journey-help header,
+.active-journey-help li button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.active-journey-help h2 {
+  margin: 0;
+  font-size: clamp(1.125rem, 4vw, 1.45rem);
+}
+.active-journey-help ul {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+}
+.active-journey-help button {
+  min-height: 44px;
+  border: 1px solid #cad6db;
+  border-radius: 10px;
+  color: inherit;
+  background: #fff;
+  cursor: pointer;
+}
+.active-journey-help button:focus-visible {
+  outline: 2px solid #05748a;
+  outline-offset: 2px;
+}
+.active-journey-help .help-close {
+  display: grid;
+  min-width: 44px;
+  place-items: center;
+}
+.active-journey-help li button {
+  width: 100%;
+  padding: 7px 12px;
+  text-align: left;
+}
+.active-journey-help li button svg {
+  flex-shrink: 0;
+}
+.active-journey-help button[aria-pressed='true'],
+.active-journey-help .help-answer {
+  background: #e7f4f3;
+}
+.active-journey-help .help-answer {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+@media (max-width: 600px) {
+  .navigation-hud-actions {
+    display: grid;
+    grid-template-columns: 44px 44px minmax(0, 1fr) auto;
+    align-items: stretch;
+  }
+  .navigation-hud-actions button {
+    gap: 4px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+  .navigation-hud-actions button svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+  .navigation-hud-actions .navigation-next-instruction {
+    justify-self: stretch;
+  }
+  .active-journey-help {
+    margin: auto auto max(12px, env(safe-area-inset-bottom));
+    padding: 14px;
+  }
 }

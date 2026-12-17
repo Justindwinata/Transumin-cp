@@ -187,6 +187,7 @@ export class KyselyRoutingIdentityBridge implements RoutingIdentityPort {
       join twin.mobility_entity m on m.id=r.canonical_entity_id
       where r.source_dataset_version_id=${datasetVersionId}::uuid
         and r.source_key='transjakarta-official-gtfs-static'
+        and r.reference_type='OFFICIAL_ID'
         and r.external_reference in (
           select jsonb_array_elements_text(${JSON.stringify(externalIds)}::jsonb)
         )

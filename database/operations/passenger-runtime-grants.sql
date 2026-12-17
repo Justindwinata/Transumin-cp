@@ -89,7 +89,7 @@ GRANT SELECT ON
   meta.dataset_source, meta.dataset_version, meta.source_entity_reference,
   meta.entity_alias,
   transit.route, transit.station, transit.stop, transit.stop_time, transit.trip,
-  transit.transit_segment,
+  transit.transit_segment, transit.trip_segment_traversal,
   spatial.rail_topology_station, spatial.rail_topology_edge, spatial.walking_edge,
   simulation.scenario, simulation.scenario_action, simulation.run,
   simulation.impact_result, simulation.state_override,
@@ -114,7 +114,7 @@ GRANT SELECT ON
   journey.current_impact_dependency,
   recovery.recovery_plan,
   recovery.recovery_segment,
-  recovery.recovery_acceptance,
+  recovery.recovery_acceptance, recovery.operator_recovery_plan,
   report.passenger_report,
   copilot.session, copilot.message, copilot.tool_audit,
   twin.mobility_entity,
@@ -137,6 +137,13 @@ GRANT INSERT ON journey.activation_receipt, journey.journey_plan, journey.journe
   copilot.session, copilot.message, copilot.tool_audit
 TO :"runtime_role";
 GRANT INSERT ON copilot.session, copilot.message, copilot.tool_audit TO :"runtime_role";
+GRANT INSERT ON recovery.operator_recovery_plan TO :"runtime_role";
+-- Simulation writes are role-guarded at the scenario/run endpoints.
+GRANT INSERT ON simulation.scenario, simulation.scenario_action,
+  simulation.run, simulation.state_override, simulation.impact_result
+TO :"runtime_role";
+GRANT UPDATE (status, started_at, completed_at, runtime_ms, failure_code)
+  ON simulation.run TO :"runtime_role";
 GRANT UPDATE ON copilot.session TO :"runtime_role";
 GRANT UPDATE ON journey.active_journey, journey.journey_progress,
   journey.journey_impact, journey.targeted_alert

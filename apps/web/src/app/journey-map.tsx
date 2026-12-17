@@ -44,6 +44,7 @@ export type JourneyMapPoint = MapCoordinate;
 
 export type JourneyMapProps = Readonly<{
   journey?: Journey | null;
+  currentSchedule?: boolean;
   alternativeJourney?: Journey | null;
   invalidatedSegmentSequences?: readonly number[];
   completedSegmentCount?: number;
@@ -56,6 +57,7 @@ export type JourneyMapProps = Readonly<{
   selectionMode?: 'origin' | 'destination' | null;
   originPin?: JourneyMapPoint | null;
   destinationPin?: JourneyMapPoint | null;
+  draggablePins?: Readonly<{ origin: boolean; destination: boolean }>;
   onOriginPinDrag?: (point: JourneyMapPoint) => void;
   onDestinationPinDrag?: (point: JourneyMapPoint) => void;
 }>;
@@ -180,9 +182,36 @@ function routePadding(map: MapLibreMap) {
     .closest('.map-workspace')
     ?.querySelector('.navigation-hud')
     ?.getBoundingClientRect();
+  const layout = map.getContainer().closest('.passenger-layout');
+  const dock = layout
+    ?.querySelector('.map-workspace-dock')
+    ?.getBoundingClientRect();
+  const desktop = window.matchMedia('(min-width: 901px)').matches;
+  const planner =
+    desktop && layout?.getAttribute('data-view') === 'plan'
+      ? layout.querySelector('.planner-panel')?.getBoundingClientRect()
+      : undefined;
+  const deck =
+    desktop && layout?.getAttribute('data-view') === 'plan'
+      ? layout.querySelector('.alternatives')?.getBoundingClientRect()
+      : undefined;
+  const detail =
+    desktop &&
+    ['active', 'disruptions'].includes(layout?.getAttribute('data-view') ?? '')
+      ? layout?.querySelector('.journey-detail')?.getBoundingClientRect()
+      : undefined;
   const bottom = Math.min(
     Math.max(48, frame.height - 120),
-    Math.max(48, caption ? frame.bottom - caption.top + 20 : 48),
+    Math.max(
+      48,
+      caption && (desktop || caption.top > frame.top + frame.height / 2)
+        ? frame.bottom - caption.top + 20
+        : 48,
+      deck?.height ? frame.bottom - deck.top + 20 : 48,
+      dock?.height && dock.top > frame.top + frame.height / 2
+        ? frame.bottom - dock.top + 16
+        : 48,
+    ),
   );
   return {
     top: Math.min(
@@ -190,20 +219,28 @@ function routePadding(map: MapLibreMap) {
       Math.max(
         48,
         key ? key.bottom - frame.top + 16 : 48,
+        caption && !desktop && caption.top <= frame.top + frame.height / 2
+          ? caption.bottom - frame.top + 16
+          : 48,
         hud ? hud.bottom - frame.top + 16 : 48,
+        dock?.height && dock.top <= frame.top + frame.height / 2
+          ? dock.bottom - frame.top + 16
+          : 48,
+        planner?.height ? planner.bottom - frame.top + 20 : 48,
       ),
     ),
-    bottom: Math.min(
-      Math.max(48, frame.height - 120),
-      Math.max(48, caption ? frame.bottom - caption.top + 20 : 48),
+    bottom,
+    left: Math.min(
+      Math.max(40, frame.width - 180),
+      detail?.width ? detail.right - frame.left + 20 : 40,
     ),
-    left: 40,
     right: 40,
   };
 }
 
 export function JourneyMap({
   journey,
+  currentSchedule = false,
   alternativeJourney,
   invalidatedSegmentSequences,
   completedSegmentCount = 0,
@@ -216,6 +253,7 @@ export function JourneyMap({
   selectionMode = null,
   originPin,
   destinationPin,
+  draggablePins,
   onOriginPinDrag,
   onDestinationPinDrag,
 }: JourneyMapProps) {
@@ -232,6 +270,9 @@ export function JourneyMap({
   const selectionModeRef = useRef(selectionMode);
   const selectRef = useRef(onMapPointSelect);
   const followRef = useRef(followDevicePosition);
+  const originDraggable = draggablePins?.origin ?? selectionMode === 'origin';
+  const destinationDraggable =
+    draggablePins?.destination ?? selectionMode === 'destination';
   const originDragRef = useRef(onOriginPinDrag);
   const destinationDragRef = useRef(onDestinationPinDrag);
   const selectables = useMemo(
@@ -684,6 +725,9 @@ export function JourneyMap({
       ) ?? []),
     ];
     if (points.length) {
+      // Switching out of full-screen changes the canvas dimensions in this
+      // commit. Resize synchronously before fitting instead of racing its observer.
+      map.resize();
       const bounds = points.reduce(
         (result, point) => result.extend(point as [number, number]),
         new LngLatBounds(
@@ -724,7 +768,9 @@ export function JourneyMap({
       if (!existing) {
         const marker = new Marker({
           element: makePinElement(kind),
-          draggable: selectionMode === kind,
+          draggable:
+            (!selectionMode || selectionMode === kind) &&
+            (kind === 'origin' ? originDraggable : destinationDraggable),
         })
           .setLngLat([pin.longitude, pin.latitude])
           .addTo(map);
@@ -738,7 +784,10 @@ export function JourneyMap({
         pinMarkers.current[kind] = marker;
       } else {
         existing.setLngLat([pin.longitude, pin.latitude]);
-        existing.setDraggable(selectionMode === kind);
+        existing.setDraggable(
+          (!selectionMode || selectionMode === kind) &&
+            (kind === 'origin' ? originDraggable : destinationDraggable),
+        );
       }
     }
     mapNode.current?.setAttribute(
@@ -753,7 +802,13 @@ export function JourneyMap({
         ? `${selectables.destination.latitude.toFixed(6)},${selectables.destination.longitude.toFixed(6)}`
         : 'none',
     );
-  }, [selectables, selectionMode, mapReady]);
+  }, [
+    selectables,
+    selectionMode,
+    mapReady,
+    originDraggable,
+    destinationDraggable,
+  ]);
 
   useEffect(() => {
     if (!mapNode.current) return;
@@ -862,7 +917,7 @@ export function JourneyMap({
         {mapReady ? 'Peta perjalanan siap.' : 'Memuat peta perjalanan.'}
       </span>
       {!mapReady && !mapError && (
-        <p className="fine-print" role="status">
+        <p className="fine-print map-loading" role="status">
           Memuat peta perjalanan…
         </p>
       )}
@@ -883,26 +938,10 @@ export function JourneyMap({
         </p>
       )}
       <figcaption id={`${labelId}-caption`}>
-        {activeSegmentSequence !== null && (
-          <p className="fine-print" role="status">
-            Tujuan segmen aktif:{' '}
-            {journey?.segments.find(
-              (segment) => segment.sequence === activeSegmentSequence,
-            )?.to.name ?? 'belum tersedia'}
-            . Posisi GPS tidak otomatis menyelesaikan segmen perjalanan.
-          </p>
-        )}
-        {journey ? (
+        {journey && (
           <span>
-            Garis rute dari {journey.routing_context.provider}{' '}
-            {journey.routing_context.provider_version}, data jadwal historis.
-            Garis jalan kaki bersifat perkiraan. Periksa akses dan kondisi jalan
-            di sekitar Anda.
-          </span>
-        ) : (
-          <span>
-            Peta memakai data lokasi dan jadwal. Lokasi perangkat hanya
-            ditampilkan setelah izin Anda.
+            {currentSchedule ? 'Jadwal resmi' : 'Jadwal historis'} · jalur jalan
+            kaki perkiraan.
           </span>
         )}
         <ul className="map-legend" aria-label="Penanda peta">
@@ -919,6 +958,15 @@ export function JourneyMap({
             </li>
           )}
         </ul>
+        {currentSchedule && (
+          <a
+            href="https://ppid.transjakarta.co.id/informasi/berkala"
+            target="_blank"
+            rel="noreferrer"
+          >
+            GTFS PT Transportasi Jakarta (CC BY 4.0)
+          </a>
+        )}
         <a
           href="https://www.openstreetmap.org/copyright"
           target="_blank"
