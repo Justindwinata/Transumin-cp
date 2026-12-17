@@ -1,5 +1,7 @@
 # TRANSUM-IN NEXUS
 
+Untuk migrasi demo ke Ubuntu 24.04, mulai dari [panduan VPS 2 GB](infra/deployment/VPS-DEMO-2GB.md). Panduan ini mencakup build, pemindahan data privat, konfigurasi web/API/admin, serta dependensi OTP untuk perencanaan dan pemulihan rute.
+
 Pemeriksaan terbaru: [penyelesaian 5 Desember 2026](docs/delivery/FINALIZATION-20261205.md). Source gate dan integrasi lokal lulus; paket handoff kini menyertakan metadata untuk validasi di mesin baru. ETA real-time dan deployment VPS tetap memerlukan sumber serta host target yang belum tersedia.
 
 Status finalisasi 2 Desember 2026: source dan pengujian lokal tersedia; rilis operasional dengan ETA real-time masih tertahan karena akses feed operator/Google Routes belum tersedia. Graf perjalanan yang terpasang memakai jadwal historis 2 Oktober 2026. Jangan menggunakan hasil tersebut sebagai ETA keberangkatan hari ini. Lihat [laporan finalisasi](docs/delivery/FINALIZATION-20261202.md) dan [panduan VPS](infra/deployment/VPS-FIRST-DEPLOY.md).
